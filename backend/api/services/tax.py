@@ -58,9 +58,10 @@ def build_moadian_excel(business, submissions):
     header fields repeated on every row, the layout bulk-entry
     sheets use. Amounts are stored in Toman across the app but
     سامانهٔ مؤدیان works in Rial, so every amount is converted
-    (×10). The 13-digit کالا/خدمت id (stuffid) is not tracked in
-    the catalog yet, so its column ships empty for the accountant
-    to fill in before registration — see the راهنما sheet.
+    (×10). The 13-digit کالا/خدمت id (stuffid) is read from the
+    product/service catalog (``tax_id``); rows whose catalog entry
+    has none ship with the column empty for the accountant to fill
+    in before registration — see the راهنما sheet.
     """
     from django.utils import timezone as dj_timezone
     from openpyxl import Workbook
@@ -112,7 +113,8 @@ def build_moadian_excel(business, submissions):
             sheet.append(header + [
                 index,
                 item.product.name if item.product else item.service_title,
-                '',
+                item.product.tax_id if item.product
+                else (item.service.tax_id if item.service else ''),
                 item.product.unit if item.product else 'عدد',
                 item.quantity,
                 int(unit_price * 10),
@@ -127,7 +129,7 @@ def build_moadian_excel(business, submissions):
         '',
         '۱) هر ردیف، یک قلم کالا/خدمت است و ردیف‌های هم‌سریال، یک صورتحساب را می‌سازند.',
         '۲) همهٔ مبالغ به ریال تبدیل شده‌اند (مبالغ داخل برنامه تومان است).',
-        '۳) ستون «شناسهٔ کالا / خدمت» را پیش از ثبت، با شناسهٔ ۱۳ رقمی سامانهٔ شناسهٔ کالا و خدمت (stuffid.tax.gov.ir) تکمیل کنید.',
+        '۳) ستون «شناسهٔ کالا / خدمت» از کاتالوگ کالا/خدمت خوانده می‌شود؛ ردیف‌های خالی را پیش از ثبت، با شناسهٔ ۱۳ رقمی سامانهٔ شناسهٔ کالا و خدمت (stuffid.tax.gov.ir) تکمیل کنید.',
         '۴) صورتحساب خریدار حقوقی یا دارای شناسهٔ اقتصادی/ملی «نوع اول» و بقیه «نوع دوم» علامت خورده‌اند؛ پیش از ثبت بررسی کنید.',
         '۵) پس از ثبت در کارپوشه، نتیجه را در همین برنامه (صفحهٔ مالیات ← سامانهٔ مؤدیان) با دکمهٔ «ثبت ارسال موفق» و شناسهٔ یکتای صادرشده از سامانه ثبت کنید.',
     ]:

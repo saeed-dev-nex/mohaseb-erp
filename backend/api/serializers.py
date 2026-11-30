@@ -376,12 +376,17 @@ class ServiceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Service
         fields = [
-            'id', 'business', 'title', 'description', 'has_extra', 'extra_label',
+            'id', 'business', 'title', 'tax_id', 'description', 'has_extra', 'extra_label',
             'default_main_price', 'default_extra_price',
             'default_commission', 'commission_label',
             'is_active', 'created_at'
         ]
         read_only_fields = ['created_at', 'business']
+
+    def validate_tax_id(self, value):
+        if value and (len(value) != 13 or not value.isdigit()):
+            raise serializers.ValidationError('شناسهٔ مالیاتی کالا/خدمت باید ۱۳ رقم باشد.')
+        return value
 
 
 class ServicePackageSerializer(serializers.ModelSerializer):
@@ -1198,7 +1203,7 @@ class ProductSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = [
-            'id', 'business', 'code', 'name', 'unit', 'barcode',
+            'id', 'business', 'code', 'name', 'unit', 'barcode', 'tax_id',
             'average_cost', 'sale_price', 'is_active', 'category',
             'category_name', 'category_path',
             'min_stock', 'reorder_point', 'max_stock',
@@ -1206,6 +1211,11 @@ class ProductSerializer(serializers.ModelSerializer):
             'current_stock', 'stock_value', 'created_at', 'updated_at',
         ]
         read_only_fields = ['business', 'average_cost', 'created_at', 'updated_at']
+
+    def validate_tax_id(self, value):
+        if value and (len(value) != 13 or not value.isdigit()):
+            raise serializers.ValidationError('شناسهٔ مالیاتی کالا/خدمت باید ۱۳ رقم باشد.')
+        return value
 
     def get_category_name(self, obj):
         return obj.category.name if obj.category_id else ''

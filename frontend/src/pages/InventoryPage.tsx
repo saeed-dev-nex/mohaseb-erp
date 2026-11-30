@@ -66,6 +66,7 @@ export default function InventoryPage() {
     unit: "عدد",
     sale_price: "",
     barcode: "",
+    tax_id: "",
     min_stock: "",
     reorder_point: "",
     max_stock: "",
@@ -179,6 +180,7 @@ export default function InventoryPage() {
         unit: newProduct.unit,
         sale_price: Number(newProduct.sale_price) || 0,
         barcode: newProduct.barcode,
+        tax_id: newProduct.tax_id,
         min_stock: Number(newProduct.min_stock) || 0,
         reorder_point: Number(newProduct.reorder_point) || 0,
         max_stock: Number(newProduct.max_stock) || 0,
@@ -192,6 +194,7 @@ export default function InventoryPage() {
         unit: "عدد",
         sale_price: "",
         barcode: "",
+        tax_id: "",
         min_stock: "",
         reorder_point: "",
         max_stock: "",
@@ -751,6 +754,19 @@ export default function InventoryPage() {
               value={newProduct.barcode}
               onChange={(e) =>
                 setNewProduct({ ...newProduct, barcode: e.target.value })
+              }
+            />
+            <input
+              className={inp}
+              placeholder="شناسهٔ مالیاتی کالا (۱۳ رقمی)"
+              inputMode="numeric"
+              dir="ltr"
+              value={newProduct.tax_id}
+              onChange={(e) =>
+                setNewProduct({
+                  ...newProduct,
+                  tax_id: e.target.value.replace(/[^0-9]/g, "").slice(0, 13),
+                })
               }
             />
           </div>

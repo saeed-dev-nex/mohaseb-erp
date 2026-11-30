@@ -104,6 +104,10 @@ class Service(models.Model):
         related_name='business_services', verbose_name='کسب‌وکار',
     )
     title = models.CharField(max_length=255, verbose_name='عنوان')
+    tax_id = models.CharField(
+        max_length=13, blank=True, default='',
+        verbose_name='شناسهٔ مالیاتی کالا/خدمت',
+    )
     description = models.TextField(blank=True, null=True, verbose_name='توضیحات')
     has_extra = models.BooleanField(default=False, verbose_name='دارای خدمت اضافه')
     extra_label = models.CharField(max_length=255, blank=True, null=True, verbose_name='برچسب خدمت اضافه')
@@ -1185,6 +1189,10 @@ class Product(models.Model):
     name = models.CharField(max_length=255, verbose_name='نام کالا')
     unit = models.CharField(max_length=32, default='عدد', verbose_name='واحد')
     barcode = models.CharField(max_length=64, blank=True, default='', verbose_name='بارکد')
+    tax_id = models.CharField(
+        max_length=13, blank=True, default='',
+        verbose_name='شناسهٔ مالیاتی کالا/خدمت',
+    )
     average_cost = models.DecimalField(
         max_digits=18, decimal_places=0, default=0,
         verbose_name='بهای تمام‌شدهٔ میانگین',

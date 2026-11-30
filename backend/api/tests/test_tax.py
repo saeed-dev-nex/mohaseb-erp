@@ -191,6 +191,54 @@ class TaxAndAssetsTests(TestCase):
         )
         self.assertEqual(len(rows), 2)
 
+    def test_moadian_excel_uses_catalog_tax_ids(self):
+        import io
+
+        from openpyxl import load_workbook
+
+        from api.serializers import ProductSerializer, ServiceSerializer
+
+        for serializer_class in (ProductSerializer, ServiceSerializer):
+            bad = serializer_class(data={'tax_id': '12345'})
+            self.assertFalse(bad.is_valid())
+            self.assertIn('tax_id', bad.errors)
+
+        service = Service.objects.create(
+            business=self.business, title='خدمت با شناسه',
+            tax_id='2800000000001',
+        )
+        product = Product.objects.create(
+            business=self.business, code='P-TAX', name='کالای با شناسه',
+            tax_id='2900000000002',
+        )
+        service_invoice = self._invoice(1_000_000)
+        InvoiceItem.objects.create(
+            invoice=service_invoice, service=service, quantity=1,
+            main_price=Decimal(1_000_000),
+        )
+        product_invoice = self._invoice(500_000)
+        InvoiceItem.objects.create(
+            invoice=product_invoice, product=product, quantity=1,
+            main_price=Decimal(500_000),
+        )
+        for invoice in (service_invoice, product_invoice):
+            queued = self.client.post(
+                '/api/moadian-submissions/queue/', {'invoice': invoice.id},
+                format='json', **self.headers,
+            )
+            assert queued.status_code == 201, queued.content
+        response = self.client.get(
+            '/api/moadian-submissions/export-excel/', **self.headers,
+        )
+        rows = list(
+            load_workbook(io.BytesIO(response.content))['صورتحساب‌ها']
+            .iter_rows(values_only=True)
+        )
+        self.assertEqual(len(rows), 3)
+        by_title = {row[11]: row for row in rows[1:]}
+        self.assertEqual(by_title['خدمت با شناسه'][12], '2800000000001')
+        self.assertEqual(by_title['کالای با شناسه'][12], '2900000000002')
+
     def _asset(self, **overrides):
         payload = {
             'code': 'A-1', 'name': 'دستگاه تست', 'category': 'machinery',

@@ -683,6 +683,7 @@ export interface Product {
   name: string;
   unit: string;
   barcode: string;
+  tax_id: string;
   average_cost: number;
   sale_price: number;
   is_active: boolean;
