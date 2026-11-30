@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { invoicesAPI } from "../services/api";
 import { hideWaiting, showWaiting } from "../lib/waiting";
 import JalaliDatePicker from "../components/JalaliDatePicker";
+import FinancialStatements from "../components/FinancialStatements";
 import { Button, StatCard } from "../components/ui";
 import { jalaliMonthStartISO, jalaliPrevMonthRangeISO } from "../utils/persian";
 
@@ -482,6 +483,7 @@ const Reports = () => {
             label: `📋 فاکتورها (${Math.min(report?.total_count || 0, 100)} از ${report?.total_count || 0})`,
           },
           { key: "overdue", label: `⏰ معوقه‌ها (${overdue.length})` },
+          { key: "statements", label: "📑 صورت‌های مالی" },
         ].map((t) => (
           <button
             key={t.key}
@@ -599,6 +601,13 @@ const Reports = () => {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Financial Statements */}
+      {tab === "statements" && (
+        <div className="mt-6">
+          <FinancialStatements />
         </div>
       )}
 

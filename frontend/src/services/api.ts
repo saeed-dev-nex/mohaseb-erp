@@ -580,6 +580,39 @@ export interface TrialBalanceRow {
   balance_credit: number;
 }
 
+export interface StatementRow {
+  account: number | null;
+  code: string;
+  title: string;
+  amount: number;
+}
+
+export interface StatementSection {
+  code: string;
+  title: string;
+  rows: StatementRow[];
+  total: number;
+}
+
+export interface IncomeStatement {
+  income_sections: StatementSection[];
+  total_income: number;
+  expense_sections: StatementSection[];
+  total_expenses: number;
+  net_profit: number;
+}
+
+export interface BalanceSheet {
+  asset_sections: StatementSection[];
+  total_assets: number;
+  liability_sections: StatementSection[];
+  total_liabilities: number;
+  equity_sections: StatementSection[];
+  current_period_profit: number;
+  total_equity: number;
+  is_balanced: boolean;
+}
+
 export const accountingAPI = {
   accounts: () => api.get<Account[]>("accounts/"),
   createAccount: (data: Partial<Account>) =>
@@ -608,6 +641,14 @@ export const accountingAPI = {
       total_credit: number;
       is_balanced: boolean;
     }>("accounting/trial-balance/", {
+      params: fiscalYear ? { fiscal_year: fiscalYear } : {},
+    }),
+  incomeStatement: (fiscalYear?: number) =>
+    api.get<IncomeStatement>("accounting/income-statement/", {
+      params: fiscalYear ? { fiscal_year: fiscalYear } : {},
+    }),
+  balanceSheet: (fiscalYear?: number) =>
+    api.get<BalanceSheet>("accounting/balance-sheet/", {
       params: fiscalYear ? { fiscal_year: fiscalYear } : {},
     }),
   ledger: (account: number, fiscalYear?: number) =>

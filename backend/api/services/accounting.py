@@ -126,6 +126,147 @@ def account_by_code(business, code):
     return account
 
 
+# --- Financial statements (صورت‌های مالی) ---------------------------------
+#
+# Amounts are signed by the account's top-level chart group, not by the
+# account's own nature, so contra accounts net correctly inside their
+# section: accumulated depreciation (credit, group ۱) subtracts from
+# assets, owner's drawings (debit, group ۳) subtract from equity, and
+# sales returns (debit, group ۴) subtract from income.
+
+_GROUP_SIGNS = {
+    '1': +1,  # دارایی‌ها: debit − credit
+    '2': -1,  # بدهی‌ها: credit − debit
+    '3': -1,  # حقوق مالکانه: credit − debit
+    '4': -1,  # درآمدها: credit − debit
+    '5': +1,  # هزینه‌ها: debit − credit
+}
+
+
+def _posted_account_totals(business, fiscal_year):
+    """Per-account debit/credit sums over POSTED entries (accounts with movement)."""
+    from ..models import JournalLine
+
+    aggregates = (
+        JournalLine.objects.filter(
+            entry__business=business,
+            entry__fiscal_year=fiscal_year,
+            entry__status='posted',
+        )
+        .values('account_id', 'account__code', 'account__title')
+        .annotate(total_debit=Sum('debit'), total_credit=Sum('credit'))
+        .order_by('account__code')
+    )
+    return [
+        {
+            'account': row['account_id'],
+            'code': row['account__code'],
+            'title': row['account__title'],
+            'total_debit': row['total_debit'] or Decimal(0),
+            'total_credit': row['total_credit'] or Decimal(0),
+        }
+        for row in aggregates
+    ]
+
+
+def _sections_for_group(business, totals, group):
+    """Bucket one chart group's signed balances into کل (level-۲) sections."""
+    from ..models import Account
+
+    sign = _GROUP_SIGNS[group]
+    section_codes = sorted({row['code'][:2] for row in totals if row['code'].startswith(group)})
+    titles = {
+        account.code: account.title
+        for account in Account.objects.filter(business=business, code__in=section_codes)
+    }
+    sections = []
+    for section_code in section_codes:
+        rows = [
+            {
+                'account': row['account'],
+                'code': row['code'],
+                'title': row['title'],
+                'amount': sign * (row['total_debit'] - row['total_credit']),
+            }
+            for row in totals
+            if row['code'].startswith(section_code)
+        ]
+        sections.append({
+            'code': section_code,
+            'title': titles.get(section_code, section_code),
+            'rows': rows,
+            'total': sum((row['amount'] for row in rows), Decimal(0)),
+        })
+    return sections
+
+
+def income_statement(business, fiscal_year):
+    """صورت سود و زیان: income (group ۴) vs expenses (group ۵), posted only."""
+    totals = _posted_account_totals(business, fiscal_year)
+    income_sections = _sections_for_group(business, totals, '4')
+    expense_sections = _sections_for_group(business, totals, '5')
+    total_income = sum((section['total'] for section in income_sections), Decimal(0))
+    total_expenses = sum((section['total'] for section in expense_sections), Decimal(0))
+    return {
+        'business': business.id,
+        'fiscal_year': fiscal_year.id,
+        'income_sections': income_sections,
+        'total_income': total_income,
+        'expense_sections': expense_sections,
+        'total_expenses': total_expenses,
+        'net_profit': total_income - total_expenses,
+    }
+
+
+def balance_sheet(business, fiscal_year):
+    """ترازنامه: assets (۱) = liabilities (۲) + equity (۳) + current profit.
+
+    The current period's profit from the income statement is carried
+    into equity as its own row, so a correct ledger always balances.
+    """
+    totals = _posted_account_totals(business, fiscal_year)
+    asset_sections = _sections_for_group(business, totals, '1')
+    liability_sections = _sections_for_group(business, totals, '2')
+    equity_sections = _sections_for_group(business, totals, '3')
+    net_profit = income_statement(business, fiscal_year)['net_profit']
+
+    profit_row = {
+        'account': None,
+        'code': '',
+        'title': 'سود (زیان) دورهٔ جاری',
+        'amount': net_profit,
+    }
+    for section in equity_sections:
+        if section['code'] == '31':
+            section['rows'].append(profit_row)
+            section['total'] += net_profit
+            break
+    else:
+        equity_sections.append({
+            'code': '31',
+            'title': 'سرمایه و اندوخته‌ها',
+            'rows': [profit_row],
+            'total': net_profit,
+        })
+        equity_sections.sort(key=lambda section: section['code'])
+
+    total_assets = sum((section['total'] for section in asset_sections), Decimal(0))
+    total_liabilities = sum((section['total'] for section in liability_sections), Decimal(0))
+    total_equity = sum((section['total'] for section in equity_sections), Decimal(0))
+    return {
+        'business': business.id,
+        'fiscal_year': fiscal_year.id,
+        'asset_sections': asset_sections,
+        'total_assets': total_assets,
+        'liability_sections': liability_sections,
+        'total_liabilities': total_liabilities,
+        'equity_sections': equity_sections,
+        'current_period_profit': net_profit,
+        'total_equity': total_equity,
+        'is_balanced': total_assets == total_liabilities + total_equity,
+    }
+
+
 def retry_on_number_conflict(factory, attempts=3):
     """Run ``factory()`` retrying the Max+1 numbering race.
 

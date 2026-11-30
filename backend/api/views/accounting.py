@@ -22,7 +22,8 @@ from .common import HasBusinessModuleAccess
 from ..models import Account, FiscalYear, JournalEntry
 from ..serializers import AccountSerializer, JournalEntrySerializer
 from ..services.accounting import (
-    account_ledger, retry_on_number_conflict, seed_standard_chart, trial_balance,
+    account_ledger, balance_sheet, income_statement, retry_on_number_conflict,
+    seed_standard_chart, trial_balance,
 )
 
 WRITE_ROLES = ('owner', 'manager')
@@ -281,3 +282,29 @@ class AccountLedgerView(APIView):
             'fiscal_year': fiscal_year.id,
             'rows': rows,
         })
+
+
+class IncomeStatementView(APIView):
+    """GET /api/accounting/income-statement/?fiscal_year=<id>"""
+
+    permission_classes = [IsAuthenticated, HasBusinessModuleAccess]
+
+    module_name = 'accounting'
+
+    def get(self, request):
+        business = _require_business(request)
+        fiscal_year = _resolve_fiscal_year(business, request.query_params.get('fiscal_year'))
+        return Response(income_statement(business, fiscal_year))
+
+
+class BalanceSheetView(APIView):
+    """GET /api/accounting/balance-sheet/?fiscal_year=<id>"""
+
+    permission_classes = [IsAuthenticated, HasBusinessModuleAccess]
+
+    module_name = 'accounting'
+
+    def get(self, request):
+        business = _require_business(request)
+        fiscal_year = _resolve_fiscal_year(business, request.query_params.get('fiscal_year'))
+        return Response(balance_sheet(business, fiscal_year))
