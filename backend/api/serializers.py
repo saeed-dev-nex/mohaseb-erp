@@ -16,6 +16,7 @@ from .models import (
     WorkShift, LeaveRequest, AttendanceRecord,
     InventorySettings, StockTransfer, StockTransferLine, StockCount, StockCountLine,
     EmploymentProfile, PayrollPeriod, PayrollSettings, Payslip,
+    EmployeeLoan, LoanPayment,
     TaxSettings, MoadianSubmission, FixedAsset, DepreciationRun, DepreciationLine,
 )
 from .validators import validate_customer_documents_path, validate_customer_identifier, validate_national_code_field, validate_tax_id
@@ -862,13 +863,22 @@ class ExpenseSerializer(serializers.ModelSerializer):
 
 
 class StaffSerializer(serializers.ModelSerializer):
+    photo_url = serializers.SerializerMethodField()
+
     class Meta:
         model = Staff
         fields = [
-            'id', 'name', 'phone', 'specialty',
+            'id', 'name', 'phone', 'photo', 'photo_url', 'specialty',
             'commission_rate', 'is_active', 'created_at'
         ]
-        read_only_fields = ['created_at']
+        read_only_fields = ['created_at', 'photo_url']
+
+    def get_photo_url(self, obj):
+        if not obj.photo:
+            return ''
+        request = self.context.get('request')
+        url = obj.photo.url
+        return request.build_absolute_uri(url) if request else url
 
 
 class VehicleTypeSerializer(serializers.ModelSerializer):
@@ -1627,6 +1637,9 @@ class EmploymentProfileSerializer(serializers.ModelSerializer):
             'id', 'business', 'staff', 'staff_name', 'personnel_code',
             'national_id', 'insurance_number', 'bank_iban',
             'contract_type', 'contract_type_display', 'hire_date',
+            'contract_end_date', 'father_name', 'birth_date', 'education',
+            'marital_status', 'military_status', 'job_title', 'department',
+            'address', 'emergency_name', 'emergency_phone',
             'base_salary', 'housing_allowance', 'food_allowance',
             'child_allowance_each', 'children_count', 'is_insured',
             'is_active', 'created_at', 'updated_at',
@@ -1634,16 +1647,50 @@ class EmploymentProfileSerializer(serializers.ModelSerializer):
         read_only_fields = ['business', 'created_at', 'updated_at']
 
 
+class LoanPaymentSerializer(serializers.ModelSerializer):
+    loan_title = serializers.CharField(source='loan.title', read_only=True)
+    loan_kind = serializers.CharField(source='loan.kind', read_only=True)
+
+    class Meta:
+        model = LoanPayment
+        fields = ['id', 'loan', 'loan_title', 'loan_kind', 'amount']
+
+
+class EmployeeLoanSerializer(serializers.ModelSerializer):
+    staff_name = serializers.CharField(source='profile.staff.name', read_only=True)
+    kind_display = serializers.CharField(source='get_kind_display', read_only=True)
+    paid_amount = serializers.DecimalField(
+        max_digits=18, decimal_places=0, read_only=True,
+    )
+    remaining_amount = serializers.DecimalField(
+        max_digits=18, decimal_places=0, read_only=True,
+    )
+    paid_installments = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = EmployeeLoan
+        fields = [
+            'id', 'profile', 'staff_name', 'kind', 'kind_display', 'title',
+            'total_amount', 'installment_amount', 'installments_count',
+            'start_year', 'start_month', 'is_active', 'note',
+            'paid_amount', 'remaining_amount', 'paid_installments',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+
 class PayslipSerializer(serializers.ModelSerializer):
     staff_name = serializers.CharField(source='profile.staff.name', read_only=True)
     personnel_code = serializers.CharField(source='profile.personnel_code', read_only=True)
+    loan_payments = LoanPaymentSerializer(many=True, read_only=True)
 
     class Meta:
         model = Payslip
         fields = [
             'id', 'period', 'profile', 'staff_name', 'personnel_code',
             'days_worked', 'overtime_hours', 'other_additions',
-            'other_deductions', 'base_pay', 'housing', 'food', 'child',
+            'other_deductions', 'loan_deduction', 'loan_payments',
+            'base_pay', 'housing', 'food', 'child',
             'overtime_pay', 'gross', 'insurance_base',
             'insurance_employee', 'insurance_employer', 'taxable_income',
             'tax', 'net', 'created_at', 'updated_at',

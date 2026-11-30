@@ -15,6 +15,7 @@ from .views import (
     RestaurantTableViewSet, PosOrderViewSet,
     WorkShiftViewSet, LeaveRequestViewSet, AttendanceRecordViewSet,
     EmploymentProfileViewSet, PayrollPeriodViewSet, PayrollSettingsView, PayslipViewSet,
+    EmployeeLoanViewSet,
     TaxSettingsView, VatReportView, SeasonalReportView, MoadianSubmissionViewSet,
     FixedAssetViewSet, DepreciationRunViewSet,
     SetupStatusView, SetupTestDatabaseView, SetupConfigureDatabaseView,
@@ -68,6 +69,7 @@ router.register(r'hr/attendance', AttendanceRecordViewSet, basename='hr-attendan
 router.register(r'employment-profiles', EmploymentProfileViewSet, basename='employment-profile')
 router.register(r'payroll-periods', PayrollPeriodViewSet, basename='payroll-period')
 router.register(r'payslips', PayslipViewSet, basename='payslip')
+router.register(r'employee-loans', EmployeeLoanViewSet, basename='employee-loan')
 router.register(r'moadian-submissions', MoadianSubmissionViewSet, basename='moadian-submission')
 router.register(r'fixed-assets', FixedAssetViewSet, basename='fixed-asset')
 router.register(r'depreciation-runs', DepreciationRunViewSet, basename='depreciation-run')

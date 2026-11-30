@@ -743,6 +743,9 @@ class Staff(models.Model):
     """Personnel / technicians for commission tracking"""
     name = models.CharField(max_length=255, verbose_name='نام')
     phone = models.CharField(max_length=50, blank=True, verbose_name='تلفن')
+    photo = models.ImageField(
+        upload_to='staff/', blank=True, null=True, verbose_name='عکس پرسنلی',
+    )
     specialty = models.CharField(max_length=255, blank=True, verbose_name='تخصص')
     commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0, validators=[MinValueValidator(0), MaxValueValidator(100)], verbose_name='درصد پورسانت')
     is_active = models.BooleanField(default=True, verbose_name='فعال')
@@ -1968,6 +1971,31 @@ class EmploymentProfile(models.Model):
     bank_iban = models.CharField(max_length=32, blank=True, default='', verbose_name='شماره شبا')
     contract_type = models.CharField(max_length=16, choices=CONTRACT_CHOICES, default='contract', verbose_name='نوع قرارداد')
     hire_date = models.DateField(null=True, blank=True, verbose_name='تاریخ استخدام')
+    contract_end_date = models.DateField(null=True, blank=True, verbose_name='پایان قرارداد')
+    # --- Detailed employment file (پروندهٔ کامل پرسنلی) ---
+    father_name = models.CharField(max_length=100, blank=True, default='', verbose_name='نام پدر')
+    birth_date = models.DateField(null=True, blank=True, verbose_name='تاریخ تولد')
+    education = models.CharField(max_length=100, blank=True, default='', verbose_name='تحصیلات')
+    marital_status = models.CharField(
+        max_length=10,
+        choices=[('single', 'مجرد'), ('married', 'متأهل')],
+        default='single', verbose_name='وضعیت تأهل',
+    )
+    military_status = models.CharField(
+        max_length=16,
+        choices=[
+            ('completed', 'پایان خدمت'),
+            ('exempt', 'معاف'),
+            ('student', 'دانشجو / مشمول'),
+            ('na', 'نامشمول (خانم)'),
+        ],
+        default='na', verbose_name='وضعیت نظام وظیفه',
+    )
+    job_title = models.CharField(max_length=120, blank=True, default='', verbose_name='عنوان شغلی')
+    department = models.CharField(max_length=120, blank=True, default='', verbose_name='واحد / دپارتمان')
+    address = models.TextField(blank=True, default='', verbose_name='نشانی')
+    emergency_name = models.CharField(max_length=120, blank=True, default='', verbose_name='تماس اضطراری — نام')
+    emergency_phone = models.CharField(max_length=32, blank=True, default='', verbose_name='تماس اضطراری — تلفن')
     base_salary = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='حقوق پایه ماهانه')
     housing_allowance = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='حق مسکن')
     food_allowance = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='بن کارگری')
@@ -2051,7 +2079,8 @@ class Payslip(models.Model):
     days_worked = models.PositiveSmallIntegerField(default=30, verbose_name='روز کارکرد')
     overtime_hours = models.DecimalField(max_digits=6, decimal_places=2, default=0, validators=[MinValueValidator(0)], verbose_name='ساعات اضافه‌کاری')
     other_additions = models.DecimalField(max_digits=18, decimal_places=0, default=0, validators=[MinValueValidator(0)], verbose_name='سایر مزایا')
-    other_deductions = models.DecimalField(max_digits=18, decimal_places=0, default=0, validators=[MinValueValidator(0)], verbose_name='سایر کسورات (مساعده و…)')
+    other_deductions = models.DecimalField(max_digits=18, decimal_places=0, default=0, validators=[MinValueValidator(0)], verbose_name='سایر کسورات')
+    loan_deduction = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='قسط وام و مساعده')
     # computed components
     base_pay = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='حقوق پایه دوره')
     housing = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='حق مسکن')
@@ -2074,6 +2103,81 @@ class Payslip(models.Model):
         verbose_name_plural = 'فیش‌های حقوقی'
         constraints = [
             models.UniqueConstraint(fields=['period', 'profile'], name='unique_payslip_per_period'),
+        ]
+
+
+class EmployeeLoan(models.Model):
+    """وام یا مساعدهٔ پرسنل — قسطش خودکار از فیش حقوقی کسر می‌شود.
+
+    The schedule is defined by a Jalali start (year, month) and a
+    number of monthly installments; each generated payslip from the
+    start period on deducts one installment (capped at the remaining
+    balance) and records a LoanPayment against that payslip, so the
+    paid/remaining figures are always derived from real payslips.
+    """
+
+    KIND_CHOICES = [
+        ('loan', 'وام'),
+        ('advance', 'مساعده'),
+    ]
+
+    profile = models.ForeignKey(
+        EmploymentProfile, on_delete=models.CASCADE, related_name='loans',
+        verbose_name='پروندهٔ استخدامی',
+    )
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='loan', verbose_name='نوع')
+    title = models.CharField(max_length=200, verbose_name='عنوان')
+    total_amount = models.DecimalField(max_digits=18, decimal_places=0, validators=[MinValueValidator(1)], verbose_name='مبلغ کل')
+    installment_amount = models.DecimalField(max_digits=18, decimal_places=0, validators=[MinValueValidator(1)], verbose_name='مبلغ هر قسط')
+    installments_count = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1)], verbose_name='تعداد اقساط')
+    start_year = models.PositiveIntegerField(verbose_name='سال شروع کسر')
+    start_month = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)], verbose_name='ماه شروع کسر')
+    is_active = models.BooleanField(default=True, verbose_name='فعال')
+    note = models.TextField(blank=True, default='', verbose_name='توضیحات')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'وام / مساعده پرسنل'
+        verbose_name_plural = 'وام‌ها و مساعده‌های پرسنل'
+
+    def __str__(self):
+        return f'{self.title} — {self.profile.staff.name}'
+
+    @property
+    def paid_amount(self):
+        return self.payments.aggregate(total=models.Sum('amount'))['total'] or 0
+
+    @property
+    def remaining_amount(self):
+        return self.total_amount - self.paid_amount
+
+    @property
+    def paid_installments(self):
+        return self.payments.count()
+
+
+class LoanPayment(models.Model):
+    """یک قسط کسرشده از یک فیش حقوقی مشخص."""
+
+    loan = models.ForeignKey(
+        EmployeeLoan, on_delete=models.CASCADE, related_name='payments',
+        verbose_name='وام / مساعده',
+    )
+    payslip = models.ForeignKey(
+        Payslip, on_delete=models.CASCADE, related_name='loan_payments',
+        verbose_name='فیش حقوقی',
+    )
+    amount = models.DecimalField(max_digits=18, decimal_places=0, verbose_name='مبلغ قسط')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+        verbose_name = 'قسط وام'
+        verbose_name_plural = 'اقساط وام'
+        constraints = [
+            models.UniqueConstraint(fields=['loan', 'payslip'], name='unique_loan_payment_per_payslip'),
         ]
 
 

@@ -305,6 +305,13 @@ export const staffAPI = {
   list: (params: Params = {}) => api.get("staff/", { params }),
   create: (data: Payload) => api.post("staff/", data),
   update: (id: Id, data: Payload) => api.put(`staff/${id}/`, data),
+  uploadPhoto: (id: Id, file: File) => {
+    const formData = new FormData();
+    formData.append("photo", file);
+    return api.patch(`staff/${id}/`, formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
   delete: (id: Id) => api.delete(`staff/${id}/`),
   performance: (id: Id, params: Params = {}) =>
     api.get(`staff/${id}/performance/`, { params }),
@@ -1039,6 +1046,17 @@ export interface EmploymentProfile {
   contract_type: string;
   contract_type_display: string;
   hire_date: string | null;
+  contract_end_date: string | null;
+  father_name: string;
+  birth_date: string | null;
+  education: string;
+  marital_status: string;
+  military_status: string;
+  job_title: string;
+  department: string;
+  address: string;
+  emergency_name: string;
+  emergency_phone: string;
   base_salary: number;
   housing_allowance: number;
   food_allowance: number;
@@ -1058,6 +1076,14 @@ export interface Payslip {
   overtime_hours: number;
   other_additions: number;
   other_deductions: number;
+  loan_deduction: number;
+  loan_payments: {
+    id: number;
+    loan: number;
+    loan_title: string;
+    loan_kind: string;
+    amount: number;
+  }[];
   base_pay: number;
   housing: number;
   food: number;
@@ -1070,6 +1096,25 @@ export interface Payslip {
   taxable_income: number;
   tax: number;
   net: number;
+}
+
+export interface EmployeeLoan {
+  id: number;
+  profile: number;
+  staff_name: string;
+  kind: string;
+  kind_display: string;
+  title: string;
+  total_amount: number;
+  installment_amount: number;
+  installments_count: number;
+  start_year: number;
+  start_month: number;
+  is_active: boolean;
+  note: string;
+  paid_amount: number;
+  remaining_amount: number;
+  paid_installments: number;
 }
 
 export interface PayrollPeriod {
@@ -1120,6 +1165,15 @@ export const payrollAPI = {
     api.get(`payroll-periods/${periodId}/export-insurance/`, {
       responseType: "blob",
     }),
+};
+
+export const employeeLoansAPI = {
+  list: (params: Params = {}) =>
+    api.get<EmployeeLoan[]>("employee-loans/", { params }),
+  create: (data: Payload) => api.post<EmployeeLoan>("employee-loans/", data),
+  update: (id: number, data: Payload) =>
+    api.patch<EmployeeLoan>(`employee-loans/${id}/`, data),
+  delete: (id: number) => api.delete(`employee-loans/${id}/`),
 };
 
 // ---- First-run setup wizard ----
