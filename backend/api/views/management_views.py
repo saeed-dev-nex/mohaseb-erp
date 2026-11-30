@@ -4,7 +4,7 @@ from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import BasePermission, IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
-from rest_framework.parsers import MultiPartParser, FormParser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.exceptions import ValidationError
 from collections.abc import Mapping
 from decimal import Decimal
@@ -277,6 +277,8 @@ class StaffViewSet(viewsets.ModelViewSet):
     module_name = 'staff'
     serializer_class = StaffSerializer
     pagination_class = OptionalPageNumberPagination
+    # Photo upload needs multipart; JSON stays for the plain fields.
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_queryset(self):
         qs = Staff.objects.all()

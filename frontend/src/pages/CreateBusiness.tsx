@@ -11,6 +11,7 @@ const CreateBusiness = () => {
   const [templates, setTemplates] = useState<BusinessTemplate[]>([]);
   const [name, setName] = useState("");
   const [templateKey, setTemplateKey] = useState("");
+  const [subtemplateKey, setSubtemplateKey] = useState("");
   const [personType, setPersonType] = useState<"individual" | "legal">(
     "individual",
   );
@@ -35,6 +36,7 @@ const CreateBusiness = () => {
       const { data: created } = await businessesAPI.create({
         name: name.trim(),
         template_key: templateKey,
+        subtemplate_key: subtemplateKey,
         person_type: personType,
       });
       await refresh();
@@ -121,7 +123,10 @@ const CreateBusiness = () => {
               <button
                 key={template.key}
                 type="button"
-                onClick={() => setTemplateKey(template.key)}
+                onClick={() => {
+                  setTemplateKey(template.key);
+                  setSubtemplateKey("");
+                }}
                 className={`text-right p-4 rounded-xl border transition-all ${
                   templateKey === template.key
                     ? "bg-blue-600/15 border-blue-500/60"
@@ -138,6 +143,47 @@ const CreateBusiness = () => {
             ))}
           </div>
         </div>
+
+        {(() => {
+          const selectedTemplate = templates.find((t) => t.key === templateKey);
+          if (!selectedTemplate || selectedTemplate.subtemplates.length === 0)
+            return null;
+          return (
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-2">
+                زیرصنف (اختیاری — امکانات، فاکتور و کاتالوگ بر اساس آن شخصی
+                می‌شود)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSubtemplateKey("")}
+                  className={`px-3.5 py-2 rounded-xl border text-sm transition-all ${
+                    subtemplateKey === ""
+                      ? "bg-blue-600/20 border-blue-500/50 text-blue-200"
+                      : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700/60"
+                  }`}
+                >
+                  عمومی
+                </button>
+                {selectedTemplate.subtemplates.map((sub) => (
+                  <button
+                    key={sub.key}
+                    type="button"
+                    onClick={() => setSubtemplateKey(sub.key)}
+                    className={`px-3.5 py-2 rounded-xl border text-sm transition-all ${
+                      subtemplateKey === sub.key
+                        ? "bg-blue-600/20 border-blue-500/50 text-blue-200"
+                        : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700/60"
+                    }`}
+                  >
+                    {sub.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         <button
           type="submit"

@@ -62,7 +62,7 @@ def progressive_tax(taxable, brackets):
 
 
 def compute_payslip(profile, settings, days_worked, overtime_hours,
-                    other_additions=0, other_deductions=0):
+                    other_additions=0, other_deductions=0, loan_deduction=0):
     """Compute every component of one payslip (returns a dict)."""
     days = Decimal(days_worked)
     ratio = days / DAILY_DIVISOR
@@ -95,7 +95,10 @@ def compute_payslip(profile, settings, days_worked, overtime_hours,
         insurance_employer = Decimal(0)
     taxable_income = gross - child
     tax = progressive_tax(taxable_income, settings.tax_brackets)
-    net = gross - insurance_employee - tax - Decimal(other_deductions)
+    net = (
+        gross - insurance_employee - tax - Decimal(other_deductions)
+        - Decimal(loan_deduction)
+    )
     return {
         'base_pay': base_pay, 'housing': housing, 'food': food,
         'child': child, 'overtime_pay': overtime_pay, 'gross': gross,
@@ -103,19 +106,61 @@ def compute_payslip(profile, settings, days_worked, overtime_hours,
         'insurance_employee': insurance_employee,
         'insurance_employer': insurance_employer,
         'taxable_income': taxable_income, 'tax': tax, 'net': net,
+        'loan_deduction': Decimal(loan_deduction),
     }
 
 
+def due_loan_payments(profile, period, exclude_payslip=None):
+    """Installments due for one period: [(loan, amount), ...].
+
+    A loan is due from its Jalali start period until its installment
+    count is reached; each amount is capped at the remaining balance.
+    Payments already recorded on OTHER payslips count toward the
+    schedule, which makes recalculation idempotent.
+    """
+    from django.db.models import Sum
+
+    due = []
+    for loan in profile.loans.filter(is_active=True):
+        if (period.year, period.month) < (loan.start_year, loan.start_month):
+            continue
+        paid_qs = loan.payments.all()
+        if exclude_payslip is not None:
+            paid_qs = paid_qs.exclude(payslip=exclude_payslip)
+        if paid_qs.count() >= loan.installments_count:
+            continue
+        paid_total = paid_qs.aggregate(total=Sum('amount'))['total'] or 0
+        remaining = loan.total_amount - paid_total
+        if remaining <= 0:
+            continue
+        due.append((loan, min(loan.installment_amount, remaining)))
+    return due
+
+
+@transaction.atomic
 def recalculate_payslip(payslip):
+    from ..models import LoanPayment
+
     settings = get_payroll_settings(payslip.period.business)
+    due = due_loan_payments(
+        payslip.profile, payslip.period, exclude_payslip=payslip,
+    )
+    loan_total = sum((amount for _loan, amount in due), Decimal(0))
     values = compute_payslip(
         payslip.profile, settings, payslip.days_worked,
         payslip.overtime_hours, payslip.other_additions,
-        payslip.other_deductions,
+        payslip.other_deductions, loan_deduction=loan_total,
     )
     for field, value in values.items():
         setattr(payslip, field, value)
     payslip.save()
+    # Rebuild this payslip's installment records from the due set so
+    # regenerating or editing a payslip never double-charges a loan.
+    payslip.loan_payments.all().delete()
+    LoanPayment.objects.bulk_create([
+        LoanPayment(loan=loan, payslip=payslip, amount=amount)
+        for loan, amount in due
+    ])
     return payslip
 
 

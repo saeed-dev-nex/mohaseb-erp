@@ -12,11 +12,11 @@ from .models import (
     Cheque, InvoiceSettings, ChatMessage, SocialNetwork, UserModuleAccess,
     Business, FiscalYear, BusinessMembership,
     Product, ProductCategory, Warehouse, StockMovement, PurchaseInvoice, PurchaseLine,
-    BillOfMaterials, BomLine, ProductionOrder, ProductionConsumption,
     RestaurantTable, PosOrder, PosOrderLine,
     WorkShift, LeaveRequest, AttendanceRecord,
     InventorySettings, StockTransfer, StockTransferLine, StockCount, StockCountLine,
     EmploymentProfile, PayrollPeriod, PayrollSettings, Payslip,
+    EmployeeLoan, LoanPayment,
     TaxSettings, MoadianSubmission, FixedAsset, DepreciationRun, DepreciationLine,
 )
 from .validators import validate_customer_documents_path, validate_customer_identifier, validate_national_code_field, validate_tax_id
@@ -478,10 +478,11 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
 class InvoicePaymentSerializer(serializers.ModelSerializer):
     method_display = serializers.CharField(source='get_method_display', read_only=True)
     created_by_name = serializers.SerializerMethodField()
+    journal_entry = serializers.PrimaryKeyRelatedField(read_only=True)
 
     class Meta:
         model = InvoicePayment
-        fields = ['id', 'amount', 'method', 'method_display', 'reference', 'note', 'paid_at', 'created_by_name']
+        fields = ['id', 'amount', 'method', 'method_display', 'reference', 'note', 'paid_at', 'created_by_name', 'journal_entry']
 
     def get_created_by_name(self, obj):
         if not obj.created_by:
@@ -822,30 +823,62 @@ class BusinessProfileSerializer(serializers.ModelSerializer):
 class ExpenseCategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = ExpenseCategory
-        fields = ['id', 'name', 'icon', 'color']
+        fields = ['id', 'business', 'name', 'icon', 'color', 'account_code']
+        read_only_fields = ['business']
 
 
 class ExpenseSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True, default='')
     category_icon = serializers.CharField(source='category.icon', read_only=True, default='📁')
+    payment_method_display = serializers.CharField(
+        source='get_payment_method_display', read_only=True,
+    )
+
+    def validate(self, attrs):
+        # A category from another business must never be attached:
+        # its account mapping belongs to that business's books.
+        category = attrs.get('category') or (
+            self.instance.category if self.instance else None
+        )
+        if category is not None and category.business_id is not None:
+            from .business_context import resolve_business
+
+            request = self.context.get('request')
+            business = resolve_business(request) if request else None
+            if business is None or category.business_id != business.id:
+                raise serializers.ValidationError(
+                    {'category': 'این دسته متعلق به کسب‌وکار دیگری است.'}
+                )
+        return attrs
 
     class Meta:
         model = Expense
         fields = [
-            'id', 'category', 'category_name', 'category_icon',
-            'title', 'amount', 'date', 'description', 'created_at'
+            'id', 'business', 'category', 'category_name', 'category_icon',
+            'title', 'amount', 'date', 'payee', 'payment_method',
+            'payment_method_display', 'reference', 'description',
+            'journal_entry', 'created_at'
         ]
-        read_only_fields = ['created_at']
+        read_only_fields = ['business', 'journal_entry', 'created_at']
 
 
 class StaffSerializer(serializers.ModelSerializer):
+    photo_url = serializers.SerializerMethodField()
+
     class Meta:
         model = Staff
         fields = [
-            'id', 'name', 'phone', 'specialty',
+            'id', 'name', 'phone', 'photo', 'photo_url', 'specialty',
             'commission_rate', 'is_active', 'created_at'
         ]
-        read_only_fields = ['created_at']
+        read_only_fields = ['created_at', 'photo_url']
+
+    def get_photo_url(self, obj):
+        if not obj.photo:
+            return ''
+        request = self.context.get('request')
+        url = obj.photo.url
+        return request.build_absolute_uri(url) if request else url
 
 
 class VehicleTypeSerializer(serializers.ModelSerializer):
@@ -885,15 +918,22 @@ class FiscalYearSerializer(serializers.ModelSerializer):
 
 class BusinessMembershipSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True)
+    user_is_active = serializers.BooleanField(source='user.is_active', read_only=True)
+    role_display = serializers.SerializerMethodField()
 
     class Meta:
         model = BusinessMembership
-        fields = ['id', 'user', 'username', 'business', 'role', 'is_default', 'created_at']
+        fields = ['id', 'user', 'username', 'user_is_active', 'business',
+                  'role', 'role_display', 'is_default', 'created_at']
         read_only_fields = ['created_at']
+
+    def get_role_display(self, obj):
+        return obj.get_role_display()
 
 
 class BusinessSerializer(serializers.ModelSerializer):
     template_title = serializers.SerializerMethodField()
+    subtemplate_title = serializers.SerializerMethodField()
     terminology = serializers.SerializerMethodField()
     invoice_profile = serializers.SerializerMethodField()
     catalog_profile = serializers.SerializerMethodField()
@@ -906,7 +946,8 @@ class BusinessSerializer(serializers.ModelSerializer):
     class Meta:
         model = Business
         fields = [
-            'id', 'name', 'template_key', 'template_title', 'terminology',
+            'id', 'name', 'template_key', 'template_title',
+            'subtemplate_key', 'subtemplate_title', 'terminology',
             'invoice_profile', 'catalog_profile',
             'person_type', 'legal_name', 'national_id', 'economic_code',
             'registration_number', 'phone', 'address', 'modules_override',
@@ -919,18 +960,38 @@ class BusinessSerializer(serializers.ModelSerializer):
     def get_template_title(self, obj):
         return get_template(obj.template_key)['title']
 
+    def get_subtemplate_title(self, obj):
+        from .business_templates import get_subtemplate
+
+        sub = get_subtemplate(obj.template_key, obj.subtemplate_key)
+        return sub['title'] if sub else ''
+
     def get_terminology(self, obj):
-        return get_template(obj.template_key)['terminology']
+        from .business_templates import resolved_terminology
+
+        return resolved_terminology(obj.template_key, obj.subtemplate_key)
 
     def get_invoice_profile(self, obj):
         from .business_templates import template_invoice_profile
 
-        return template_invoice_profile(obj.template_key)
+        return template_invoice_profile(obj.template_key, obj.subtemplate_key)
 
     def get_catalog_profile(self, obj):
         from .business_templates import template_catalog_profile
 
-        return template_catalog_profile(obj.template_key)
+        return template_catalog_profile(obj.template_key, obj.subtemplate_key)
+
+    def validate(self, attrs):
+        # A sub-template must belong to the business's template.
+        from .business_templates import get_subtemplate
+
+        template_key = attrs.get('template_key', getattr(self.instance, 'template_key', None))
+        sub_key = attrs.get('subtemplate_key', getattr(self.instance, 'subtemplate_key', ''))
+        if sub_key and get_subtemplate(template_key, sub_key) is None:
+            raise serializers.ValidationError(
+                {'subtemplate_key': 'این زیرقالب برای قالب شغلی انتخاب‌شده وجود ندارد.'}
+            )
+        return attrs
 
     def get_effective_modules(self, obj):
         return obj.effective_modules()
@@ -1111,6 +1172,10 @@ class RegistrationCodeSerializer(serializers.ModelSerializer):
     created_by_username = serializers.CharField(
         source='created_by.username', read_only=True, default='',
     )
+    business_name = serializers.CharField(
+        source='business.name', read_only=True, default='',
+    )
+    role_display = serializers.SerializerMethodField()
 
     class Meta:
         model = RegistrationCode
@@ -1118,8 +1183,12 @@ class RegistrationCodeSerializer(serializers.ModelSerializer):
             'id', 'code_hint', 'note', 'status', 'created_by',
             'created_by_username', 'created_at', 'expires_at',
             'used_at', 'used_by', 'used_by_username', 'revoked',
+            'business', 'business_name', 'role', 'role_display',
         ]
         read_only_fields = fields
+
+    def get_role_display(self, obj):
+        return obj.get_role_display() if obj.role else ''
 
 
 # ---------------------------------------------------------------------------
@@ -1325,96 +1394,6 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
 # ---------------------------------------------------------------------------
 # Mohaseb ERP — manufacturing (تولید)
 # ---------------------------------------------------------------------------
-
-
-class BomLineSerializer(serializers.ModelSerializer):
-    component_name = serializers.CharField(source='component.name', read_only=True)
-    component_code = serializers.CharField(source='component.code', read_only=True)
-    component_unit = serializers.CharField(source='component.unit', read_only=True)
-
-    class Meta:
-        model = BomLine
-        fields = ['id', 'component', 'component_name', 'component_code', 'component_unit', 'quantity']
-
-
-class BillOfMaterialsSerializer(serializers.ModelSerializer):
-    lines = BomLineSerializer(many=True)
-    product_name = serializers.CharField(source='product.name', read_only=True)
-    product_code = serializers.CharField(source='product.code', read_only=True)
-
-    class Meta:
-        model = BillOfMaterials
-        fields = [
-            'id', 'business', 'product', 'product_name', 'product_code',
-            'is_active', 'note', 'lines', 'created_at', 'updated_at',
-        ]
-        read_only_fields = ['business', 'created_at', 'updated_at']
-
-    def validate_lines(self, lines):
-        if not lines:
-            raise serializers.ValidationError('فرمول ساخت باید دست‌کم یک جزء داشته باشد.')
-        return lines
-
-    def create(self, validated_data):
-        lines = validated_data.pop('lines', [])
-        bom = BillOfMaterials.objects.create(**validated_data)
-        for line in lines:
-            BomLine.objects.create(bom=bom, **line)
-        return bom
-
-    def update(self, instance, validated_data):
-        lines = validated_data.pop('lines', None)
-        for field, value in validated_data.items():
-            setattr(instance, field, value)
-        instance.save()
-        if lines is not None:
-            instance.lines.all().delete()
-            for line in lines:
-                BomLine.objects.create(bom=instance, **line)
-        return instance
-
-
-class ProductionConsumptionSerializer(serializers.ModelSerializer):
-    component_name = serializers.CharField(source='component.name', read_only=True)
-    component_code = serializers.CharField(source='component.code', read_only=True)
-    total = serializers.SerializerMethodField()
-
-    class Meta:
-        model = ProductionConsumption
-        fields = ['id', 'component', 'component_name', 'component_code', 'quantity', 'unit_cost', 'total']
-
-    def get_total(self, obj):
-        return obj.total
-
-
-class ProductionOrderSerializer(serializers.ModelSerializer):
-    consumptions = ProductionConsumptionSerializer(many=True, read_only=True)
-    product_name = serializers.CharField(source='product.name', read_only=True)
-    product_code = serializers.CharField(source='product.code', read_only=True)
-    warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
-    status_display = serializers.CharField(source='get_status_display', read_only=True)
-    total_material_cost = serializers.SerializerMethodField()
-
-    class Meta:
-        model = ProductionOrder
-        fields = [
-            'id', 'business', 'fiscal_year', 'number', 'product', 'product_name',
-            'product_code', 'bom', 'quantity', 'warehouse', 'warehouse_name',
-            'date', 'status', 'status_display', 'extra_cost',
-            'unit_material_cost', 'total_material_cost', 'consumptions',
-            'created_at', 'updated_at',
-        ]
-        read_only_fields = [
-            'business', 'number', 'status', 'unit_material_cost',
-            'created_at', 'updated_at',
-        ]
-        extra_kwargs = {
-            'fiscal_year': {'required': False}, 'bom': {'required': False},
-            'warehouse': {'required': False},
-        }
-
-    def get_total_material_cost(self, obj):
-        return obj.total_material_cost
 
 
 # ---------------------------------------------------------------------------
@@ -1672,6 +1651,9 @@ class EmploymentProfileSerializer(serializers.ModelSerializer):
             'id', 'business', 'staff', 'staff_name', 'personnel_code',
             'national_id', 'insurance_number', 'bank_iban',
             'contract_type', 'contract_type_display', 'hire_date',
+            'contract_end_date', 'father_name', 'birth_date', 'education',
+            'marital_status', 'military_status', 'job_title', 'department',
+            'address', 'emergency_name', 'emergency_phone',
             'base_salary', 'housing_allowance', 'food_allowance',
             'child_allowance_each', 'children_count', 'is_insured',
             'is_active', 'created_at', 'updated_at',
@@ -1679,16 +1661,50 @@ class EmploymentProfileSerializer(serializers.ModelSerializer):
         read_only_fields = ['business', 'created_at', 'updated_at']
 
 
+class LoanPaymentSerializer(serializers.ModelSerializer):
+    loan_title = serializers.CharField(source='loan.title', read_only=True)
+    loan_kind = serializers.CharField(source='loan.kind', read_only=True)
+
+    class Meta:
+        model = LoanPayment
+        fields = ['id', 'loan', 'loan_title', 'loan_kind', 'amount']
+
+
+class EmployeeLoanSerializer(serializers.ModelSerializer):
+    staff_name = serializers.CharField(source='profile.staff.name', read_only=True)
+    kind_display = serializers.CharField(source='get_kind_display', read_only=True)
+    paid_amount = serializers.DecimalField(
+        max_digits=18, decimal_places=0, read_only=True,
+    )
+    remaining_amount = serializers.DecimalField(
+        max_digits=18, decimal_places=0, read_only=True,
+    )
+    paid_installments = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = EmployeeLoan
+        fields = [
+            'id', 'profile', 'staff_name', 'kind', 'kind_display', 'title',
+            'total_amount', 'installment_amount', 'installments_count',
+            'start_year', 'start_month', 'is_active', 'note',
+            'paid_amount', 'remaining_amount', 'paid_installments',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+
 class PayslipSerializer(serializers.ModelSerializer):
     staff_name = serializers.CharField(source='profile.staff.name', read_only=True)
     personnel_code = serializers.CharField(source='profile.personnel_code', read_only=True)
+    loan_payments = LoanPaymentSerializer(many=True, read_only=True)
 
     class Meta:
         model = Payslip
         fields = [
             'id', 'period', 'profile', 'staff_name', 'personnel_code',
             'days_worked', 'overtime_hours', 'other_additions',
-            'other_deductions', 'base_pay', 'housing', 'food', 'child',
+            'other_deductions', 'loan_deduction', 'loan_payments',
+            'base_pay', 'housing', 'food', 'child',
             'overtime_pay', 'gross', 'insurance_base',
             'insurance_employee', 'insurance_employer', 'taxable_income',
             'tax', 'net', 'created_at', 'updated_at',

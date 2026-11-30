@@ -9,8 +9,8 @@ anymore.
 
 from django.db import transaction
 
-from ..models import Invoice, InvoiceItem
-from .inventory import post_sale
+from ..models import Invoice, InvoiceItem, InvoicePayment
+from .inventory import post_payment, post_sale
 
 
 @transaction.atomic
@@ -56,6 +56,14 @@ def pay_pos_order(order, user=None):
             main_price=line.unit_price,
         )
     post_sale(invoice, user=user)
+    # A counter sale is paid on the spot: record the cash receipt and
+    # its journal (Dr صندوق, Cr دریافتنی‌ها) so the ledger settles.
+    if invoice.final_amount > 0:
+        payment = InvoicePayment.objects.create(
+            invoice=invoice, amount=invoice.final_amount, method='cash',
+            note='پرداخت صندوق رستوران', created_by=user,
+        )
+        post_payment(payment, user=user)
     order.invoice = invoice
     order.status = 'paid'
     order.save(update_fields=['invoice', 'status', 'updated_at'])

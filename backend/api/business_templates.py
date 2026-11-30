@@ -53,6 +53,8 @@ TEMPLATES = {
         'invoice_profile': {
             'vehicle': True,
             'extras': [],
+            'quoted_amount': True,
+            'commission': True,
         },
         'catalog': _catalog(
             'تعویض روغن موتور', 'تعمیر موتور', 'جلوبندی و تعلیق',
@@ -64,7 +66,7 @@ TEMPLATES = {
         'description': 'فروش کالامحور با انبار، قیمت فروش و فاکتور سریع فروشگاهی.',
         'modules': (
             'invoices', 'customers', 'services', 'expenses', 'cheques',
-            'reports', 'settings', 'users', 'backup',
+            'reports', 'staff', 'settings', 'users', 'backup',
             'accounting', 'inventory', 'sales', 'purchase', 'payroll', 'tax',
         ),
         'terminology': {
@@ -88,7 +90,7 @@ TEMPLATES = {
         'description': 'فروش روزانه، انبار مواد اولیه و تسویهٔ صندوق.',
         'modules': (
             'invoices', 'customers', 'services', 'expenses', 'cheques',
-            'reports', 'settings', 'users', 'backup',
+            'reports', 'staff', 'settings', 'users', 'backup',
             'accounting', 'inventory', 'sales', 'payroll', 'tax',
         ),
         'terminology': {
@@ -156,7 +158,7 @@ TEMPLATES = {
     },
     'manufacturing': {
         'title': 'تولیدی و صنعتی',
-        'description': 'تولید با انبار مواد و محصول، بهای تمام‌شده و دارایی و استهلاک.',
+        'description': 'کارگاه و تولیدی با انبار مواد و محصول، خرید و فروش و حسابداری کامل؛ ماژول تولید (فرمول ساخت و دستور تولید) به تصمیم مالک حذف شده است.',
         'modules': BASE_MODULES + ROADMAP_MODULES,
         'terminology': {
             'customer': 'مشتری',
@@ -174,7 +176,7 @@ TEMPLATES = {
         'description': 'منوی نوشیدنی و خوراکی سبک، میز و سفارش بیرون‌بر.',
         'modules': (
             'invoices', 'customers', 'services', 'expenses', 'cheques',
-            'reports', 'settings', 'users', 'backup',
+            'reports', 'staff', 'settings', 'users', 'backup',
             'accounting', 'inventory', 'sales', 'payroll', 'tax',
         ),
         'terminology': {
@@ -291,12 +293,199 @@ TEMPLATES = {
         'invoice_profile': {
             'vehicle': False,
             'extras': [],
+            'quoted_amount': True,
+            'commission': True,
         },
         'catalog': _catalog('خدمت عمومی'),
     },
 }
 
 TEMPLATE_CHOICES = [(key, spec['title']) for key, spec in TEMPLATES.items()]
+
+# ---------------------------------------------------------------------------
+# Sub-templates (زیرقالب‌ها): the concrete trades inside each template.
+# A business picks one sub-template of its template; resolution merges
+# the sub-template's overrides over the template's spec — modules
+# (``modules_remove``/``modules_add``), terminology, invoice profile
+# (extras replace the template's when given), catalog seeds, catalog
+# profile and category tree. An empty sub-template key means «the
+# template itself, generic». This is what personalises the product per
+# trade: a supermarket and a mobile shop are both «retail», but their
+# modules, invoice fields, wording and starter catalogs differ.
+# ---------------------------------------------------------------------------
+
+_NO_INVENTORY = ['inventory']
+
+SUBTEMPLATES = {
+    'retail': [
+        {'key': 'supermarket', 'title': 'سوپرمارکت و هایپرمارکت',
+         'catalog': _catalog('کالای عمومی', 'نوشیدنی', 'لبنیات', 'خوراکی', 'شوینده و بهداشتی', 'تنقلات')},
+        {'key': 'grocery', 'title': 'خواربار و مواد غذایی'},
+        {'key': 'home_appliances', 'title': 'فروشگاه لوازم خانگی',
+         'catalog': _catalog('یخچال و فریزر', 'ماشین لباسشویی', 'اجاق گاز', 'جاروبرقی', 'تلویزیون', 'لوازم آشپزخانه')},
+        {'key': 'electronics_mobile', 'title': 'موبایل و لوازم الکترونیک',
+         'catalog': _catalog('گوشی موبایل', 'تبلت', 'لپ‌تاپ', 'هدفون و هندزفری', 'شارژر و کابل', 'لوازم جانبی موبایل')},
+        {'key': 'clothing', 'title': 'پوشاک',
+         'catalog': _catalog('پوشاک مردانه', 'پوشاک زنانه', 'پوشاک بچگانه', 'مانتو و پالتو', 'شلوار', 'پیراهن')},
+        {'key': 'shoes_bags', 'title': 'کیف و کفش'},
+        {'key': 'cosmetics', 'title': 'آرایشی و بهداشتی',
+         'catalog': _catalog('لوازم آرایشی', 'عطر و ادکلن', 'مراقبت پوست', 'مراقبت مو', 'بهداشت شخصی')},
+        {'key': 'protein', 'title': 'پروتئینی (گوشت و مرغ)',
+         'catalog': _catalog('گوشت قرمز', 'مرغ', 'ماهی و میگو', 'تخم‌مرغ', 'فرآورده‌های گوشتی')},
+        {'key': 'nuts_sweets', 'title': 'آجیل، خشکبار و شیرینی',
+         'catalog': _catalog('پسته', 'بادام', 'کشمش', 'شیرینی تر', 'شیرینی خشک', 'شکلات و گز')},
+        {'key': 'fruit', 'title': 'میوه و تره‌بار'},
+        {'key': 'stationery_books', 'title': 'کتاب و لوازم‌التحریر'},
+        {'key': 'tools', 'title': 'ابزار و یراق'},
+        {'key': 'sports', 'title': 'لوازم ورزشی'},
+        {'key': 'toys', 'title': 'اسباب‌بازی'},
+        {'key': 'flowers', 'title': 'گل و گیاه'},
+        {'key': 'pet', 'title': 'پت‌شاپ (حیوانات خانگی)'},
+        {'key': 'watch_optic', 'title': 'ساعت و عینک'},
+    ],
+    'services_repair': [
+        {'key': 'auto_repair', 'title': 'تعمیرگاه خودرو'},
+        {'key': 'mobile_repair', 'title': 'تعمیرات موبایل',
+         'invoice_profile': {
+             'vehicle': False,
+             'extras': [
+                 {'key': 'device_model', 'label': 'مدل دستگاه', 'type': 'text'},
+                 {'key': 'device_serial', 'label': 'سریال / IMEI', 'type': 'text'},
+                 {'key': 'issue', 'label': 'شرح خرابی', 'type': 'text'},
+             ],
+         },
+         'catalog': _catalog('تعویض ال‌سی‌دی', 'تعویض باتری', 'تعمیر برد', 'تعویض سوکت شارژ', 'نصب گلس و قاب', 'رفع مشکل نرم‌افزاری')},
+        {'key': 'home_appliance_repair', 'title': 'تعمیرات لوازم خانگی',
+         'invoice_profile': {
+             'vehicle': False,
+             'extras': [
+                 {'key': 'device_type', 'label': 'نوع دستگاه', 'type': 'text'},
+                 {'key': 'device_brand', 'label': 'برند', 'type': 'text'},
+                 {'key': 'issue', 'label': 'شرح خرابی', 'type': 'text'},
+             ],
+         },
+         'catalog': _catalog('تعمیر یخچال', 'تعمیر ماشین لباسشویی', 'تعمیر کولر گازی', 'تعمیر اجاق گاز', 'سرویس دوره‌ای')},
+        {'key': 'oil_service', 'title': 'تعویض روغن و آپارات'},
+        {'key': 'body_paint', 'title': 'صافکاری و نقاشی خودرو'},
+        {'key': 'hvac', 'title': 'تأسیسات، کولر و پکیج',
+         'invoice_profile': {
+             'vehicle': False,
+             'extras': [
+                 {'key': 'device_type', 'label': 'نوع دستگاه', 'type': 'text'},
+                 {'key': 'issue', 'label': 'شرح خرابی', 'type': 'text'},
+             ],
+         }},
+        {'key': 'electrical', 'title': 'برق‌کاری ساختمان', 'modules_remove': _NO_INVENTORY},
+        {'key': 'plumbing', 'title': 'لوله‌کشی و تأسیسات آب', 'modules_remove': _NO_INVENTORY},
+        {'key': 'elevator', 'title': 'آسانسور و پله‌برقی'},
+        {'key': 'carpentry', 'title': 'نجاری و کابینت'},
+    ],
+    'restaurant': [
+        {'key': 'traditional', 'title': 'رستوران سنتی'},
+        {'key': 'fastfood', 'title': 'فست‌فود',
+         'catalog': _catalog('پیتزا', 'برگر', 'ساندویچ گرم', 'ساندویچ سرد', 'سیب‌زمینی سرخ‌کرده', 'نوشابه', 'سالاد')},
+        {'key': 'kebab', 'title': 'کبابی و جگرکی'},
+        {'key': 'sandwich', 'title': 'ساندویچی'},
+        {'key': 'ash', 'title': 'آش، حلیم و دیزی'},
+    ],
+    'cafe': [
+        {'key': 'coffee', 'title': 'کافه و کافی‌شاپ'},
+        {'key': 'juice_icecream', 'title': 'آبمیوه و بستنی',
+         'catalog': _catalog('آبمیوه طبیعی', 'بستنی سنتی', 'بستنی اسکوپی', 'فالوده', 'معجون', 'شیک')},
+        {'key': 'teahouse', 'title': 'چایخانه و قهوه‌خانه سنتی'},
+    ],
+    'gas_station': [
+        {'key': 'petrol', 'title': 'پمپ بنزین'},
+        {'key': 'cng', 'title': 'جایگاه CNG'},
+        {'key': 'dual', 'title': 'جایگاه دوگانه‌سوز'},
+    ],
+    'trade': [
+        {'key': 'food_wholesale', 'title': 'عمده‌فروشی مواد غذایی'},
+        {'key': 'distribution', 'title': 'پخش و توزیع'},
+        {'key': 'import_export', 'title': 'بازرگانی (واردات و صادرات)'},
+        {'key': 'clothing_wholesale', 'title': 'عمده‌فروشی پوشاک'},
+        {'key': 'building_materials', 'title': 'مصالح ساختمانی'},
+    ],
+    'manufacturing': [
+        {'key': 'workshop', 'title': 'کارگاه تولیدی'},
+        {'key': 'food_production', 'title': 'تولیدی مواد غذایی'},
+        {'key': 'clothing_production', 'title': 'تولیدی پوشاک'},
+        {'key': 'print', 'title': 'چاپخانه'},
+    ],
+    'beauty_salon': [
+        {'key': 'women_salon', 'title': 'آرایشگاه و سالن زیبایی زنانه'},
+        {'key': 'men_salon', 'title': 'آرایشگاه مردانه'},
+        {'key': 'nail_spa', 'title': 'خدمات ناخن و اسپا'},
+    ],
+    'clinic': [
+        {'key': 'doctor_office', 'title': 'مطب پزشکی', 'modules_remove': _NO_INVENTORY},
+        {'key': 'dental', 'title': 'دندانپزشکی'},
+        {'key': 'beauty_clinic', 'title': 'کلینیک زیبایی و پوست'},
+        {'key': 'physiotherapy', 'title': 'فیزیوتراپی', 'modules_remove': _NO_INVENTORY},
+        {'key': 'veterinary', 'title': 'دامپزشکی',
+         'terminology': {'customer': 'مشتری (صاحب حیوان)'}},
+        {'key': 'pharmacy', 'title': 'داروخانه',
+         'catalog_profile': {'kind': 'product', 'default_unit': 'عدد'},
+         'invoice_profile': {
+             'extras': [
+                 {'key': 'insurance', 'label': 'بیمه', 'type': 'select',
+                  'options': ['آزاد', 'تأمین اجتماعی', 'خدمات درمانی', 'نیروهای مسلح', 'سایر']},
+             ],
+         },
+         'catalog': _catalog('داروی نسخه‌ای', 'داروی بدون نسخه', 'مکمل و ویتامین', 'لوازم بهداشتی', 'تجهیزات پزشکی')},
+        {'key': 'laboratory', 'title': 'آزمایشگاه تشخیص طبی', 'modules_remove': _NO_INVENTORY},
+    ],
+    'carwash': [
+        {'key': 'carwash', 'title': 'کارواش'},
+        {'key': 'detailing', 'title': 'دیتیلینگ و پولیش خودرو'},
+    ],
+    'education': [
+        {'key': 'language', 'title': 'آموزشگاه زبان', 'modules_remove': _NO_INVENTORY,
+         'terminology': {'customer': 'زبان‌آموز / ولی'}},
+        {'key': 'konkur', 'title': 'آموزشگاه کنکور و تقویتی', 'modules_remove': _NO_INVENTORY,
+         'terminology': {'customer': 'دانش‌آموز / ولی'}},
+        {'key': 'music', 'title': 'آموزشگاه موسیقی', 'modules_remove': _NO_INVENTORY},
+        {'key': 'kindergarten', 'title': 'مهدکودک و پیش‌دبستانی', 'modules_remove': _NO_INVENTORY,
+         'terminology': {'customer': 'والدین'}},
+        {'key': 'driving', 'title': 'آموزشگاه رانندگی', 'modules_remove': _NO_INVENTORY},
+        {'key': 'gym', 'title': 'باشگاه ورزشی', 'modules_remove': _NO_INVENTORY,
+         'terminology': {'customer': 'عضو', 'invoice': 'صورتحساب عضویت', 'item': 'خدمت / اشتراک'},
+         'catalog': _catalog('اشتراک ماهانه', 'اشتراک سه‌ماهه', 'اشتراک سالانه', 'جلسهٔ تمرینی', 'برنامهٔ غذایی')},
+    ],
+    'general': [
+        {'key': 'pishkhan', 'title': 'دفتر پیشخوان دولت',
+         'invoice_profile': {'payment_cards': True},
+         'catalog': _catalog('خدمات ثبت‌احوال', 'خدمات پستی', 'خدمات بانکی', 'ثبت‌نام و استعلام', 'خدمات خودرو')},
+        {'key': 'travel_agency', 'title': 'آژانس مسافرتی', 'modules_remove': _NO_INVENTORY},
+        {'key': 'real_estate', 'title': 'مشاور املاک', 'modules_remove': _NO_INVENTORY,
+         'terminology': {'invoice': 'صورتحساب خدمات'}},
+        {'key': 'insurance_agency', 'title': 'نمایندگی بیمه', 'modules_remove': _NO_INVENTORY},
+        {'key': 'other', 'title': 'سایر خدمات'},
+    ],
+}
+
+
+def get_subtemplate(template_key, sub_key):
+    """Sub-template spec, or None for an empty/unknown key."""
+    if not sub_key:
+        return None
+    for spec in SUBTEMPLATES.get(template_key) or []:
+        if spec['key'] == sub_key:
+            return spec
+    return None
+
+
+def subtemplates_of(template_key):
+    return list(SUBTEMPLATES.get(template_key) or [])
+
+
+def resolved_terminology(key, sub_key=None):
+    terminology = dict(get_template(key)['terminology'])
+    sub = get_subtemplate(key, sub_key)
+    if sub and sub.get('terminology'):
+        terminology.update(sub['terminology'])
+    return terminology
+
 
 DEFAULT_TEMPLATE_KEY = 'services_repair'
 
@@ -329,10 +518,14 @@ CATALOG_PROFILES = {
 _DEFAULT_CATALOG_PROFILE = {'kind': 'service', 'commission': False, 'extra_service': False}
 
 
-def template_catalog_profile(key):
-    """Catalog profile for *key* (resolved like get_template)."""
+def template_catalog_profile(key, sub_key=None):
+    """Catalog profile for *key* (resolved like get_template), with a
+    sub-template's override merged over it when one is given."""
     resolved = key if key in TEMPLATES else DEFAULT_TEMPLATE_KEY
-    profile = CATALOG_PROFILES.get(resolved) or _DEFAULT_CATALOG_PROFILE
+    profile = dict(CATALOG_PROFILES.get(resolved) or _DEFAULT_CATALOG_PROFILE)
+    sub = get_subtemplate(resolved, sub_key)
+    if sub and sub.get('catalog_profile'):
+        profile.update(sub['catalog_profile'])
     return {
         'kind': profile.get('kind', 'service'),
         'commission': bool(profile.get('commission', False)),
@@ -346,19 +539,43 @@ def get_template(key):
     return TEMPLATES.get(key) or TEMPLATES[DEFAULT_TEMPLATE_KEY]
 
 
-def template_modules(key):
-    return list(get_template(key)['modules'])
+def template_modules(key, sub_key=None):
+    modules = list(get_template(key)['modules'])
+    sub = get_subtemplate(key, sub_key)
+    if sub:
+        removed = set(sub.get('modules_remove') or [])
+        modules = [name for name in modules if name not in removed]
+        for name in sub.get('modules_add') or []:
+            if name not in modules:
+                modules.append(name)
+    return modules
 
 
-def template_invoice_profile(key):
-    profile = dict(
-        get_template(key).get('invoice_profile') or {'vehicle': False, 'extras': []}
-    )
+def template_invoice_profile(key, sub_key=None):
+    """Resolved invoice profile: which optional blocks the invoice
+    form/detail show for this (sub-)template. ``quoted_amount`` is the
+    per-line «مبلغ استعلامی» (extra_price) and ``commission`` the
+    per-line commission workflow — both are mohaseb-pro-era service
+    concepts that only the trades which actually work that way see."""
+    profile = {
+        'vehicle': False,
+        'extras': [],
+        'quoted_amount': False,
+        'commission': False,
+    }
+    profile.update(get_template(key).get('invoice_profile') or {})
+    resolved = key if key in TEMPLATES else DEFAULT_TEMPLATE_KEY
+    sub = get_subtemplate(resolved, sub_key)
+    if sub and sub.get('invoice_profile'):
+        profile.update(sub['invoice_profile'])
     # «کارت مشتری / کارت دفتر» is the government-counter (پیشخوان)
     # payment workflow: only trades whose operators pay on behalf of
     # customers see it on the invoice form.
-    resolved = key if key in TEMPLATES else DEFAULT_TEMPLATE_KEY
-    profile['payment_cards'] = resolved in ('services_repair', 'general')
+    if 'payment_cards' not in profile:
+        profile['payment_cards'] = resolved in ('services_repair', 'general')
+    profile['payment_cards'] = bool(profile['payment_cards'])
+    profile['quoted_amount'] = bool(profile.get('quoted_amount'))
+    profile['commission'] = bool(profile.get('commission'))
     return profile
 
 
@@ -434,7 +651,10 @@ def template_income_basis(key):
     return 'commission' if template_catalog_profile(key)['commission'] else 'sales'
 
 
-def template_catalog(key):
+def template_catalog(key, sub_key=None):
+    sub = get_subtemplate(key, sub_key)
+    if sub and sub.get('catalog'):
+        return list(sub['catalog'])
     return list(get_template(key).get('catalog') or [])
 
 
@@ -497,7 +717,10 @@ CATEGORY_TREES = {
 }
 
 
-def template_category_tree(key):
+def template_category_tree(key, sub_key=None):
+    sub = get_subtemplate(key, sub_key)
+    if sub and sub.get('category_tree'):
+        return sub['category_tree']
     return CATEGORY_TREES.get(key) or {}
 
 
@@ -514,6 +737,19 @@ def templates_payload():
             'catalog_profile': template_catalog_profile(key),
             'role_presets': template_role_presets(key),
             'catalog': list(spec.get('catalog') or []),
+            'subtemplates': [
+                {
+                    'key': sub['key'],
+                    'title': sub['title'],
+                    'description': sub.get('description', ''),
+                    'modules': template_modules(key, sub['key']),
+                    'terminology': resolved_terminology(key, sub['key']),
+                    'invoice_profile': template_invoice_profile(key, sub['key']),
+                    'catalog_profile': template_catalog_profile(key, sub['key']),
+                    'catalog': template_catalog(key, sub['key']),
+                }
+                for sub in subtemplates_of(key)
+            ],
         }
         for key, spec in TEMPLATES.items()
     ]

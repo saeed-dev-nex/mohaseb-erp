@@ -18,11 +18,11 @@ from rest_framework.views import APIView
 from django.db import IntegrityError
 from django.http import HttpResponse
 
-from ..models import EmploymentProfile, PayrollPeriod, Payslip
+from ..models import EmployeeLoan, EmploymentProfile, PayrollPeriod, Payslip
 from .common import HasBusinessModuleAccess
 from ..serializers import (
-    EmploymentProfileSerializer, PayrollPeriodSerializer,
-    PayrollSettingsSerializer, PayslipSerializer,
+    EmployeeLoanSerializer, EmploymentProfileSerializer,
+    PayrollPeriodSerializer, PayrollSettingsSerializer, PayslipSerializer,
 )
 from ..services.payroll import (
     finalize_period, generate_payslips, get_payroll_settings,
@@ -48,6 +48,49 @@ class EmploymentProfileViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         business = _require_business(self.request)
         _require_write(self.request, business)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        business = _require_business(self.request)
+        _require_write(self.request, business)
+        instance.delete()
+
+
+class EmployeeLoanViewSet(viewsets.ModelViewSet):
+    """Loans/advances of the current business's personnel.
+
+    Installments are deducted automatically when payslips are
+    generated (see services.payroll.due_loan_payments).
+    """
+
+    serializer_class = EmployeeLoanSerializer
+    permission_classes = [IsAuthenticated, HasBusinessModuleAccess]
+    module_name = 'payroll'
+    pagination_class = None
+
+    def get_queryset(self):
+        business = _require_business(self.request)
+        qs = EmployeeLoan.objects.filter(
+            profile__business=business,
+        ).select_related('profile__staff')
+        profile_id = self.request.query_params.get('profile')
+        if profile_id:
+            qs = qs.filter(profile_id=profile_id)
+        return qs
+
+    def _check_profile(self, serializer):
+        business = _require_business(self.request)
+        _require_write(self.request, business)
+        profile = serializer.validated_data.get('profile')
+        if profile is not None and profile.business_id != business.id:
+            raise ValidationError('پرونده متعلق به این کسب‌وکار نیست.')
+
+    def perform_create(self, serializer):
+        self._check_profile(serializer)
+        serializer.save()
+
+    def perform_update(self, serializer):
+        self._check_profile(serializer)
         serializer.save()
 
     def perform_destroy(self, instance):

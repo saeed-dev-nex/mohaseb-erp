@@ -31,7 +31,8 @@ def generate_registration_code():
     return '-'.join(raw[index:index + 4] for index in range(0, 16, 4))
 
 
-def create_registration_codes(created_by, count, note='', valid_days=None):
+def create_registration_codes(created_by, count, note='', valid_days=None,
+                              business=None, role=''):
     """Create ``count`` codes; returns the plain codes (shown once)."""
     plain_codes = []
     expires_at = None
@@ -45,6 +46,8 @@ def create_registration_codes(created_by, count, note='', valid_days=None):
             note=note or '',
             created_by=created_by,
             expires_at=expires_at,
+            business=business,
+            role=role or '',
         )
         plain_codes.append(plain)
     return plain_codes

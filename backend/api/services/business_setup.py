@@ -77,10 +77,10 @@ def seed_template_catalog(business):
     from ..business_templates import template_catalog, template_catalog_profile
     from ..models import Product, Service
 
-    profile = template_catalog_profile(business.template_key)
+    profile = template_catalog_profile(business.template_key, business.subtemplate_key)
     created = 0
     existing = 0
-    entries = template_catalog(business.template_key)
+    entries = template_catalog(business.template_key, business.subtemplate_key)
 
     if profile['kind'] == 'product':
         highest = 1000
@@ -143,5 +143,5 @@ def seed_template_categories(business):
             counts['created' if was_created else 'existing'] += 1
             walk(children, node)
 
-    walk(template_category_tree(business.template_key), None)
+    walk(template_category_tree(business.template_key, business.subtemplate_key), None)
     return counts

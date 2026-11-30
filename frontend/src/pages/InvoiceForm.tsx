@@ -464,11 +464,19 @@ type ItemRowProps = {
   item: InvoiceItemForm;
   idx: number;
   services: ServiceOption[];
+  showQuoted?: boolean;
   onChange: (idx: number, item: InvoiceItemForm) => void;
   onRemove: (idx: number) => void;
 };
 
-const ItemRow = ({ item, idx, services, onChange, onRemove }: ItemRowProps) => {
+const ItemRow = ({
+  item,
+  idx,
+  services,
+  showQuoted,
+  onChange,
+  onRemove,
+}: ItemRowProps) => {
   const lineTotal =
     ((Number(item.main_price) || 0) + (Number(item.extra_price) || 0)) *
     (Number(item.quantity) || 1);
@@ -524,16 +532,18 @@ const ItemRow = ({ item, idx, services, onChange, onRemove }: ItemRowProps) => {
             onChange={(v) => onChange(idx, { ...item, main_price: v })}
           />
         </div>
-        {/* Extra Price */}
-        <div className="col-span-4 sm:col-span-2">
-          <label className="text-[10px] text-slate-500 mb-0.5 block">
-            مبلغ استعلامی
-          </label>
-          <PriceInput
-            value={item.extra_price}
-            onChange={(v) => onChange(idx, { ...item, extra_price: v })}
-          />
-        </div>
+        {/* Extra Price — only for trades that quote per line */}
+        {showQuoted && (
+          <div className="col-span-4 sm:col-span-2">
+            <label className="text-[10px] text-slate-500 mb-0.5 block">
+              مبلغ استعلامی
+            </label>
+            <PriceInput
+              value={item.extra_price}
+              onChange={(v) => onChange(idx, { ...item, extra_price: v })}
+            />
+          </div>
+        )}
         {/* Line Total */}
         <div className="col-span-3 sm:col-span-1 flex items-end pb-1">
           <span className="text-xs text-slate-400 whitespace-nowrap">
@@ -577,6 +587,12 @@ const InvoiceForm = () => {
     : true;
   const showCommission = currentBusiness
     ? Boolean(currentBusiness.catalog_profile?.commission)
+    : true;
+  // «مبلغ استعلامی» (extra_price) is a quoted-estimate concept from
+  // repair / government-counter trades; shops, restaurants and the
+  // other templates never quote per line and must not see the column.
+  const showQuoted = invoiceProfile
+    ? Boolean(invoiceProfile.quoted_amount)
     : true;
   useEffect(() => {
     if (!currentBusiness) {
@@ -1176,7 +1192,7 @@ const InvoiceForm = () => {
           service_title_snapshot: it.service_title_snapshot || "",
           quantity: Number(it.quantity) || 1,
           main_price: Number(it.main_price) || 0,
-          extra_price: Number(it.extra_price) || 0,
+          extra_price: showQuoted ? Number(it.extra_price) || 0 : 0,
           commission: 0,
           notes: it.notes || "",
         })),
@@ -1636,6 +1652,7 @@ const InvoiceForm = () => {
                 item={item}
                 idx={idx}
                 services={services}
+                showQuoted={showQuoted}
                 onChange={handleItemChange}
                 onRemove={handleRemoveItem}
               />

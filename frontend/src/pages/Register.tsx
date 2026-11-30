@@ -43,10 +43,17 @@ const Register = () => {
     }
   };
 
+  const [codeInfo, setCodeInfo] = useState<{
+    business_name?: string;
+    role_display?: string;
+    pending_approval?: boolean;
+  } | null>(null);
+
   const submitCode = (e: React.FormEvent) => {
     e.preventDefault();
     runStep(async () => {
-      await registrationAPI.checkCode(licenseCode.trim());
+      const { data } = await registrationAPI.checkCode(licenseCode.trim());
+      setCodeInfo(data);
       setStep(2);
     });
   };
@@ -72,12 +79,14 @@ const Register = () => {
   const submitVerify = (e: React.FormEvent) => {
     e.preventDefault();
     runStep(async () => {
-      await registrationAPI.verifyEmail({
+      const { data } = await registrationAPI.verifyEmail({
         username: username.trim(),
         code: verifyCode.trim(),
       });
       navigate("/login", {
-        state: { notice: "حساب‌تان فعال شد؛ حالا وارد شوید." },
+        state: {
+          notice: data?.detail ?? "حساب‌تان فعال شد؛ حالا وارد شوید.",
+        },
       });
     });
   };
@@ -153,6 +162,13 @@ const Register = () => {
 
         {step === 2 && (
           <form onSubmit={submitAccount} className="space-y-4">
+            {codeInfo?.business_name && (
+              <div className="p-3 bg-blue-500/15 border border-blue-400/30 rounded-xl text-blue-100 text-sm leading-6">
+                این کد شما را به کسب‌وکار «{codeInfo.business_name}» با نقش «
+                {codeInfo.role_display}» اضافه می‌کند. پس از ساخت حساب و تأیید
+                ایمیل، فعال‌سازی نهایی با مدیر کسب‌وکار است.
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className={labelClass}>نام</label>

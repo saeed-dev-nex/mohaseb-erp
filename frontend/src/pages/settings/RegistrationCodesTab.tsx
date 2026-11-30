@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  businessesAPI,
   registrationCodesAPI,
+  type Business,
   type RegistrationCode,
 } from "../../services/api";
 import { formatApiError } from "../../utils/apiError";
@@ -38,6 +40,19 @@ export const RegistrationCodesTab = () => {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [businessId, setBusinessId] = useState("");
+  const [role, setRole] = useState("");
+
+  const selectedBusiness = businesses.find((b) => String(b.id) === businessId);
+  const roleChoices = selectedBusiness
+    ? [
+        { key: "owner", label: "مالک" },
+        ...(selectedBusiness.role_presets ?? []).filter(
+          (p) => p.key !== "owner",
+        ),
+      ]
+    : [];
 
   const load = useCallback(async () => {
     try {
@@ -50,6 +65,10 @@ export const RegistrationCodesTab = () => {
 
   useEffect(() => {
     load();
+    businessesAPI
+      .list()
+      .then((res) => setBusinesses(res.data))
+      .catch(() => {});
   }, [load]);
 
   const generate = async () => {
@@ -61,6 +80,8 @@ export const RegistrationCodesTab = () => {
         count,
         note: note.trim(),
         valid_days: validDays ? Number(validDays) : undefined,
+        business: businessId ? Number(businessId) : undefined,
+        role: businessId ? role || undefined : undefined,
       });
       setFreshCodes(res.data.codes);
       setCopied(false);
@@ -103,8 +124,11 @@ export const RegistrationCodesTab = () => {
         <div className="space-y-4">
           <p className="text-sm text-slate-400 leading-6">
             هر کد مجوز فقط برای ساخت <b className="text-slate-200">یک حساب</b>{" "}
-            است. کد را به مشتری بدهید تا از صفحهٔ ثبت‌نام، خودش حساب بسازد و
-            کسب‌وکارش را راه بیندازد.
+            است. اگر کسب‌وکار و نقش انتخاب کنید، حساب ساخته‌شده با همان کد
+            مستقیم عضو همان کسب‌وکار با همان نقش می‌شود و{" "}
+            <b className="text-slate-200">تا تأیید نهایی شما</b> در «مدیریت
+            کاربران» غیرفعال می‌ماند؛ بدون انتخاب کسب‌وکار، کد مثل قبل برای
+            ثبت‌نام آزاد مشتری و ساخت کسب‌وکار خودش است.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <F label="تعداد">
@@ -134,7 +158,50 @@ export const RegistrationCodesTab = () => {
                 className={inp}
               />
             </F>
+            <F label="کسب‌وکار مقصد (اختیاری)">
+              <select
+                value={businessId}
+                onChange={(e) => {
+                  setBusinessId(e.target.value);
+                  setRole("");
+                }}
+                className={inp}
+              >
+                <option value="">بدون کسب‌وکار — ثبت‌نام آزاد مشتری</option>
+                {businesses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </F>
+            <F label="نقش کاربر در کسب‌وکار">
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                className={inp}
+                disabled={!selectedBusiness}
+              >
+                <option value="">
+                  {selectedBusiness
+                    ? "پیش‌فرض صنف (اپراتور/فروشنده)"
+                    : "ابتدا کسب‌وکار را انتخاب کنید"}
+                </option>
+                {roleChoices.map((preset) => (
+                  <option key={preset.key} value={preset.key}>
+                    {preset.label}
+                  </option>
+                ))}
+              </select>
+            </F>
           </div>
+          {selectedBusiness && (
+            <p className="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+              حساب ساخته‌شده با این کد عضو «{selectedBusiness.name}» می‌شود و
+              دسترسی‌هایش دقیقاً بر اساس نقش انتخابی تنظیم می‌گردد؛ فعال‌سازی
+              نهایی حساب با تأیید شما در صفحهٔ «مدیریت کاربران» انجام می‌شود.
+            </p>
+          )}
           <button
             type="button"
             onClick={generate}
@@ -192,6 +259,9 @@ export const RegistrationCodesTab = () => {
                 <tr className="text-slate-400 text-xs border-b border-slate-700/60">
                   <th className="py-2 px-2 text-right font-medium">کد</th>
                   <th className="py-2 px-2 text-right font-medium">یادداشت</th>
+                  <th className="py-2 px-2 text-right font-medium">
+                    کسب‌وکار / نقش
+                  </th>
                   <th className="py-2 px-2 text-right font-medium">وضعیت</th>
                   <th className="py-2 px-2 text-right font-medium">
                     ساخته‌شده
@@ -213,6 +283,21 @@ export const RegistrationCodesTab = () => {
                       …{code.code_hint}
                     </td>
                     <td className="py-2.5 px-2">{code.note || "—"}</td>
+                    <td className="py-2.5 px-2">
+                      {code.business_name ? (
+                        <span>
+                          {code.business_name}
+                          {code.role_display && (
+                            <span className="text-slate-400">
+                              {" "}
+                              — {code.role_display}
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="text-slate-500">ثبت‌نام آزاد</span>
+                      )}
+                    </td>
                     <td className="py-2.5 px-2">
                       <span
                         className={`px-2 py-0.5 rounded-full border text-xs ${STATUS_CLASSES[code.status]}`}

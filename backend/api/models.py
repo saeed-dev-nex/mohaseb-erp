@@ -388,6 +388,13 @@ class InvoicePayment(models.Model):
     reference = models.CharField(max_length=120, blank=True)
     note = models.CharField(max_length=500, blank=True)
     paid_at = models.DateTimeField(default=timezone.now)
+    # Auto-journal settling this receipt (Dr cash/bank, Cr receivables);
+    # created/removed with the payment so the ledger always matches
+    # the invoice subledger.
+    journal_entry = models.ForeignKey(
+        'JournalEntry', related_name='invoice_payments',
+        on_delete=models.SET_NULL, null=True, blank=True,
+    )
     created_by = models.ForeignKey(User, related_name='invoice_payments', on_delete=models.SET_NULL, null=True, blank=True)
 
     class Meta:
@@ -657,10 +664,25 @@ class SocialNetwork(models.Model):
 
 
 class ExpenseCategory(models.Model):
-    """Categories for expenses (rent, salary, utilities, etc.)"""
+    """Categories for expenses (rent, salary, utilities, etc.).
+
+    ERP: categories belong to a business (legacy global rows have
+    business NULL and stay shared) and carry the general-ledger
+    account the expense posts to, so recording an expense moves the
+    books automatically.
+    """
+    business = models.ForeignKey(
+        'Business', on_delete=models.CASCADE, null=True, blank=True,
+        related_name='expense_categories', verbose_name='کسب‌وکار',
+    )
     name = models.CharField(max_length=100, verbose_name='نام دسته')
     icon = models.CharField(max_length=10, default='📁', verbose_name='آیکون')
     color = models.CharField(max_length=20, default='#6366f1', verbose_name='رنگ')
+    account_code = models.CharField(
+        max_length=10, blank=True, default='',
+        verbose_name='کد حساب هزینه',
+        help_text='کد حساب دفتر کل (مثلاً 5202 اجاره)؛ خالی یعنی 5206',
+    )
 
     class Meta:
         ordering = ['name']
@@ -672,12 +694,40 @@ class ExpenseCategory(models.Model):
 
 
 class Expense(models.Model):
-    """Track business expenses for profit/loss calculation"""
+    """Track business expenses for profit/loss calculation.
+
+    ERP rebuild: an expense belongs to a business, names who was
+    paid and how, and posts a journal automatically (debit the
+    category's expense account, credit cash/bank/other-payables by
+    payment method) so the general ledger, trial balance and P&L
+    reflect it without a separate accounting entry.
+    """
+    PAYMENT_METHODS = [
+        ('cash', 'نقدی (صندوق)'),
+        ('bank', 'بانک / کارت'),
+        ('cheque', 'چک'),
+        ('credit', 'نسیه (پرداختنی)'),
+    ]
+
+    business = models.ForeignKey(
+        'Business', on_delete=models.CASCADE, null=True, blank=True,
+        related_name='expenses', verbose_name='کسب‌وکار',
+    )
     category = models.ForeignKey(ExpenseCategory, on_delete=models.SET_NULL, null=True, blank=True, verbose_name='دسته')
     title = models.CharField(max_length=255, verbose_name='عنوان')
     amount = models.DecimalField(max_digits=15, decimal_places=0, validators=[MinValueValidator(1)], verbose_name='مبلغ')
     date = models.DateField(default=timezone.localdate, verbose_name='تاریخ')
+    payee = models.CharField(max_length=255, blank=True, verbose_name='دریافت‌کننده وجه')
+    payment_method = models.CharField(
+        max_length=10, choices=PAYMENT_METHODS, default='bank',
+        verbose_name='روش پرداخت',
+    )
+    reference = models.CharField(max_length=100, blank=True, verbose_name='شماره سند / رسید')
     description = models.TextField(blank=True, verbose_name='توضیحات')
+    journal_entry = models.ForeignKey(
+        'JournalEntry', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='expenses', verbose_name='سند حسابداری',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -693,6 +743,9 @@ class Staff(models.Model):
     """Personnel / technicians for commission tracking"""
     name = models.CharField(max_length=255, verbose_name='نام')
     phone = models.CharField(max_length=50, blank=True, verbose_name='تلفن')
+    photo = models.ImageField(
+        upload_to='staff/', blank=True, null=True, verbose_name='عکس پرسنلی',
+    )
     specialty = models.CharField(max_length=255, blank=True, verbose_name='تخصص')
     commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0, validators=[MinValueValidator(0), MaxValueValidator(100)], verbose_name='درصد پورسانت')
     is_active = models.BooleanField(default=True, verbose_name='فعال')
@@ -859,6 +912,12 @@ class Business(models.Model):
         max_length=32, choices=TEMPLATE_CHOICES, default=DEFAULT_TEMPLATE_KEY,
         verbose_name='قالب شغلی',
     )
+    # Sub-template (زیرقالب): the concrete trade inside the template —
+    # validated against business_templates.SUBTEMPLATES at the API
+    # layer; '' means the generic template itself.
+    subtemplate_key = models.CharField(
+        max_length=32, blank=True, default='', verbose_name='زیرقالب شغلی',
+    )
     person_type = models.CharField(
         max_length=16, choices=PERSON_TYPE_CHOICES, default='legal',
         verbose_name='نوع شخصیت',
@@ -890,7 +949,7 @@ class Business(models.Model):
 
     def effective_modules(self):
         """Template modules adjusted by this business's override."""
-        modules = template_modules(self.template_key)
+        modules = template_modules(self.template_key, self.subtemplate_key)
         override = self.modules_override or {}
         disabled = set(override.get('disabled') or [])
         modules = [name for name in modules if name not in disabled]
@@ -1573,178 +1632,6 @@ class StockCountLine(models.Model):
 
 
 # ---------------------------------------------------------------------------
-# Mohaseb ERP — manufacturing (تولید): BOM + production orders.
-#
-# A BillOfMaterials says what one unit of a finished product consumes.
-# Completing a ProductionOrder moves components out of stock
-# (out_production) at their weighted-average cost and the finished
-# product in (in_production) at the summed material cost, so the total
-# inventory value is preserved and no journal entry is needed — the
-# conversion happens entirely inside موجودی کالا (۱۱۰۵). Extra costs
-# (labor/overhead) are tracked on the order for reporting; the labor
-# itself is expensed through payroll/expenses as before.
-# ---------------------------------------------------------------------------
-
-
-class BillOfMaterials(models.Model):
-    """فرمول ساخت (BOM) یک محصول نهایی — مصرف اجزا برای ساخت یک واحد."""
-
-    business = models.ForeignKey(
-        Business, on_delete=models.PROTECT, related_name='boms',
-        verbose_name='کسب‌وکار',
-    )
-    product = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name='boms',
-        verbose_name='محصول نهایی',
-    )
-    is_active = models.BooleanField(default=True, verbose_name='فعال')
-    note = models.CharField(max_length=500, blank=True, default='', verbose_name='توضیح')
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['id']
-        verbose_name = 'فرمول ساخت'
-        verbose_name_plural = 'فرمول‌های ساخت'
-        constraints = [
-            models.UniqueConstraint(fields=['business', 'product'], name='unique_bom_per_product_business'),
-        ]
-
-    def __str__(self):
-        return f'فرمول ساخت {self.product}'
-
-
-class BomLine(models.Model):
-    """یک جزء فرمول ساخت — مقدار مصرف برای یک واحد محصول نهایی."""
-
-    bom = models.ForeignKey(
-        BillOfMaterials, on_delete=models.CASCADE, related_name='lines',
-        verbose_name='فرمول ساخت',
-    )
-    component = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name='bom_lines',
-        verbose_name='جزء / مادهٔ اولیه',
-    )
-    quantity = models.DecimalField(
-        max_digits=14, decimal_places=3,
-        validators=[MinValueValidator(Decimal('0.001'))],
-        verbose_name='مقدار مصرف برای یک واحد',
-    )
-
-    class Meta:
-        ordering = ['id']
-        verbose_name = 'جزء فرمول ساخت'
-        verbose_name_plural = 'اجزای فرمول ساخت'
-
-    def __str__(self):
-        return f'{self.component} × {self.quantity}'
-
-
-class ProductionOrder(models.Model):
-    """دستور تولید — با تکمیل، اجزا مصرف و محصول نهایی وارد انبار می‌شود."""
-
-    STATUS_CHOICES = [
-        ('draft', 'پیش‌نویس'),
-        ('completed', 'تکمیل‌شده'),
-        ('cancelled', 'لغوشده'),
-    ]
-
-    business = models.ForeignKey(
-        Business, on_delete=models.PROTECT, related_name='production_orders',
-        verbose_name='کسب‌وکار',
-    )
-    fiscal_year = models.ForeignKey(
-        FiscalYear, on_delete=models.PROTECT, related_name='production_orders',
-        verbose_name='سال مالی',
-    )
-    number = models.PositiveIntegerField(verbose_name='شماره دستور تولید')
-    product = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name='production_orders',
-        verbose_name='محصول نهایی',
-    )
-    bom = models.ForeignKey(
-        BillOfMaterials, on_delete=models.SET_NULL, null=True, blank=True,
-        related_name='orders', verbose_name='فرمول ساخت',
-    )
-    quantity = models.DecimalField(
-        max_digits=14, decimal_places=3,
-        validators=[MinValueValidator(Decimal('0.001'))],
-        verbose_name='تعداد تولید',
-    )
-    warehouse = models.ForeignKey(
-        Warehouse, on_delete=models.PROTECT, related_name='production_orders',
-        verbose_name='انبار',
-    )
-    date = models.DateField(verbose_name='تاریخ')
-    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='draft', verbose_name='وضعیت')
-    extra_cost = models.DecimalField(
-        max_digits=18, decimal_places=0, default=0,
-        verbose_name='هزینه‌های جانبی (دستمزد و سربار)',
-    )
-    unit_material_cost = models.DecimalField(
-        max_digits=18, decimal_places=0, default=0,
-        verbose_name='بهای مواد هر واحد (پس از تکمیل)',
-    )
-    created_by = models.ForeignKey(
-        User, on_delete=models.SET_NULL, null=True, blank=True,
-        related_name='production_orders', verbose_name='ثبت‌کننده',
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-date', '-number']
-        verbose_name = 'دستور تولید'
-        verbose_name_plural = 'دستورهای تولید'
-        constraints = [
-            models.UniqueConstraint(
-                fields=['business', 'fiscal_year', 'number'],
-                name='unique_production_number_per_year',
-            ),
-        ]
-
-    def __str__(self):
-        return f'دستور تولید {self.number} — {self.product}'
-
-    @property
-    def total_material_cost(self):
-        return self.unit_material_cost * self.quantity
-
-
-class ProductionConsumption(models.Model):
-    """مصرف واقعی اجزا هنگام تکمیل یک دستور تولید (مبنای لغو و گزارش)."""
-
-    order = models.ForeignKey(
-        ProductionOrder, on_delete=models.CASCADE, related_name='consumptions',
-        verbose_name='دستور تولید',
-    )
-    component = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name='production_consumptions',
-        verbose_name='جزء مصرف‌شده',
-    )
-    quantity = models.DecimalField(max_digits=14, decimal_places=3, verbose_name='مقدار مصرف')
-    unit_cost = models.DecimalField(max_digits=18, decimal_places=0, verbose_name='بهای واحد هنگام مصرف')
-
-    class Meta:
-        ordering = ['id']
-        verbose_name = 'مصرف تولید'
-        verbose_name_plural = 'مصرف‌های تولید'
-
-    @property
-    def total(self):
-        return self.quantity * self.unit_cost
-
-
-# ---------------------------------------------------------------------------
-# Mohaseb ERP — restaurant POS (صندوق رستوران): tables + open orders.
-#
-# A PosOrder is the operational layer over sales invoices: an open
-# order collects menu lines against a table (or takeaway/delivery);
-# paying it creates a paid Invoice (custom_fields carry the table /
-# order-type extras the restaurant invoice profile declares) and posts
-# it through the normal sale path, so revenue, COGS and stock behave
-# exactly like any other sale.
-# ---------------------------------------------------------------------------
 
 
 class RestaurantTable(models.Model):
@@ -2084,6 +1971,31 @@ class EmploymentProfile(models.Model):
     bank_iban = models.CharField(max_length=32, blank=True, default='', verbose_name='شماره شبا')
     contract_type = models.CharField(max_length=16, choices=CONTRACT_CHOICES, default='contract', verbose_name='نوع قرارداد')
     hire_date = models.DateField(null=True, blank=True, verbose_name='تاریخ استخدام')
+    contract_end_date = models.DateField(null=True, blank=True, verbose_name='پایان قرارداد')
+    # --- Detailed employment file (پروندهٔ کامل پرسنلی) ---
+    father_name = models.CharField(max_length=100, blank=True, default='', verbose_name='نام پدر')
+    birth_date = models.DateField(null=True, blank=True, verbose_name='تاریخ تولد')
+    education = models.CharField(max_length=100, blank=True, default='', verbose_name='تحصیلات')
+    marital_status = models.CharField(
+        max_length=10,
+        choices=[('single', 'مجرد'), ('married', 'متأهل')],
+        default='single', verbose_name='وضعیت تأهل',
+    )
+    military_status = models.CharField(
+        max_length=16,
+        choices=[
+            ('completed', 'پایان خدمت'),
+            ('exempt', 'معاف'),
+            ('student', 'دانشجو / مشمول'),
+            ('na', 'نامشمول (خانم)'),
+        ],
+        default='na', verbose_name='وضعیت نظام وظیفه',
+    )
+    job_title = models.CharField(max_length=120, blank=True, default='', verbose_name='عنوان شغلی')
+    department = models.CharField(max_length=120, blank=True, default='', verbose_name='واحد / دپارتمان')
+    address = models.TextField(blank=True, default='', verbose_name='نشانی')
+    emergency_name = models.CharField(max_length=120, blank=True, default='', verbose_name='تماس اضطراری — نام')
+    emergency_phone = models.CharField(max_length=32, blank=True, default='', verbose_name='تماس اضطراری — تلفن')
     base_salary = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='حقوق پایه ماهانه')
     housing_allowance = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='حق مسکن')
     food_allowance = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='بن کارگری')
@@ -2167,7 +2079,8 @@ class Payslip(models.Model):
     days_worked = models.PositiveSmallIntegerField(default=30, verbose_name='روز کارکرد')
     overtime_hours = models.DecimalField(max_digits=6, decimal_places=2, default=0, validators=[MinValueValidator(0)], verbose_name='ساعات اضافه‌کاری')
     other_additions = models.DecimalField(max_digits=18, decimal_places=0, default=0, validators=[MinValueValidator(0)], verbose_name='سایر مزایا')
-    other_deductions = models.DecimalField(max_digits=18, decimal_places=0, default=0, validators=[MinValueValidator(0)], verbose_name='سایر کسورات (مساعده و…)')
+    other_deductions = models.DecimalField(max_digits=18, decimal_places=0, default=0, validators=[MinValueValidator(0)], verbose_name='سایر کسورات')
+    loan_deduction = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='قسط وام و مساعده')
     # computed components
     base_pay = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='حقوق پایه دوره')
     housing = models.DecimalField(max_digits=18, decimal_places=0, default=0, verbose_name='حق مسکن')
@@ -2190,6 +2103,81 @@ class Payslip(models.Model):
         verbose_name_plural = 'فیش‌های حقوقی'
         constraints = [
             models.UniqueConstraint(fields=['period', 'profile'], name='unique_payslip_per_period'),
+        ]
+
+
+class EmployeeLoan(models.Model):
+    """وام یا مساعدهٔ پرسنل — قسطش خودکار از فیش حقوقی کسر می‌شود.
+
+    The schedule is defined by a Jalali start (year, month) and a
+    number of monthly installments; each generated payslip from the
+    start period on deducts one installment (capped at the remaining
+    balance) and records a LoanPayment against that payslip, so the
+    paid/remaining figures are always derived from real payslips.
+    """
+
+    KIND_CHOICES = [
+        ('loan', 'وام'),
+        ('advance', 'مساعده'),
+    ]
+
+    profile = models.ForeignKey(
+        EmploymentProfile, on_delete=models.CASCADE, related_name='loans',
+        verbose_name='پروندهٔ استخدامی',
+    )
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='loan', verbose_name='نوع')
+    title = models.CharField(max_length=200, verbose_name='عنوان')
+    total_amount = models.DecimalField(max_digits=18, decimal_places=0, validators=[MinValueValidator(1)], verbose_name='مبلغ کل')
+    installment_amount = models.DecimalField(max_digits=18, decimal_places=0, validators=[MinValueValidator(1)], verbose_name='مبلغ هر قسط')
+    installments_count = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1)], verbose_name='تعداد اقساط')
+    start_year = models.PositiveIntegerField(verbose_name='سال شروع کسر')
+    start_month = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)], verbose_name='ماه شروع کسر')
+    is_active = models.BooleanField(default=True, verbose_name='فعال')
+    note = models.TextField(blank=True, default='', verbose_name='توضیحات')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'وام / مساعده پرسنل'
+        verbose_name_plural = 'وام‌ها و مساعده‌های پرسنل'
+
+    def __str__(self):
+        return f'{self.title} — {self.profile.staff.name}'
+
+    @property
+    def paid_amount(self):
+        return self.payments.aggregate(total=models.Sum('amount'))['total'] or 0
+
+    @property
+    def remaining_amount(self):
+        return self.total_amount - self.paid_amount
+
+    @property
+    def paid_installments(self):
+        return self.payments.count()
+
+
+class LoanPayment(models.Model):
+    """یک قسط کسرشده از یک فیش حقوقی مشخص."""
+
+    loan = models.ForeignKey(
+        EmployeeLoan, on_delete=models.CASCADE, related_name='payments',
+        verbose_name='وام / مساعده',
+    )
+    payslip = models.ForeignKey(
+        Payslip, on_delete=models.CASCADE, related_name='loan_payments',
+        verbose_name='فیش حقوقی',
+    )
+    amount = models.DecimalField(max_digits=18, decimal_places=0, verbose_name='مبلغ قسط')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+        verbose_name = 'قسط وام'
+        verbose_name_plural = 'اقساط وام'
+        constraints = [
+            models.UniqueConstraint(fields=['loan', 'payslip'], name='unique_loan_payment_per_payslip'),
         ]
 
 
@@ -2389,6 +2377,18 @@ class RegistrationCode(models.Model):
         related_name='registration_code_used', verbose_name='مصرف‌کننده',
     )
     revoked = models.BooleanField(default=False, verbose_name='باطل‌شده')
+    # Business-bound codes: the account created with the code joins
+    # this business with this role and stays inactive until an admin
+    # approves it (platform codes without a business keep the
+    # self-serve flow: email verification activates the account).
+    business = models.ForeignKey(
+        'Business', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='registration_codes', verbose_name='کسب‌وکار مقصد',
+    )
+    role = models.CharField(
+        max_length=16, blank=True, default='',
+        choices=BusinessMembership.ROLE_CHOICES, verbose_name='نقش در کسب‌وکار',
+    )
 
     class Meta:
         ordering = ['-id']

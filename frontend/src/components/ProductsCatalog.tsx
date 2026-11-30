@@ -143,6 +143,15 @@ const ProductsCatalog = ({
     setModalOpen(true);
   };
 
+  const fillAutoBarcode = async () => {
+    try {
+      const res = await inventoryAPI.generateBarcode();
+      set("barcode", res.data.barcode);
+    } catch {
+      setFormError("تولید بارکد انجام نشد.");
+    }
+  };
+
   const handleSave = async () => {
     if (savingRef.current) return;
     savingRef.current = true;
@@ -375,12 +384,22 @@ const ProductsCatalog = ({
               </div>
               <div className="space-y-1">
                 <label className="text-xs text-slate-400">بارکد</label>
-                <input
-                  className={inp}
-                  value={form.barcode}
-                  onChange={(e) => set("barcode", e.target.value)}
-                  placeholder="بارکد کالا"
-                />
+                <div className="flex gap-1">
+                  <input
+                    className={inp}
+                    value={form.barcode}
+                    onChange={(e) => set("barcode", e.target.value)}
+                    placeholder="بارکد کالا"
+                  />
+                  <button
+                    type="button"
+                    className="shrink-0 px-2 rounded-xl bg-slate-700/60 text-slate-200 text-xs"
+                    title="تولید بارکد داخلی خودکار (EAN-13)"
+                    onClick={fillAutoBarcode}
+                  >
+                    خودکار
+                  </button>
+                </div>
               </div>
               <div className="space-y-1">
                 <label className="text-xs text-slate-400">

@@ -22,6 +22,7 @@ import { STATUS_MAP, StatusBadge } from "./invoice-detail/status";
 import { auditDescription } from "./invoice-detail/audit";
 import type { AuditEvent } from "./invoice-detail/audit";
 import { PaymentDescriptions } from "./invoice-detail/PaymentDescriptions";
+import { useBusiness } from "../lib/business";
 import { PaymentHistorySection } from "./invoice-detail/PaymentHistorySection";
 import type { InvoicePayment, PaymentFormData } from "./invoice-detail/types";
 import { InvoiceExportSheet } from "./invoice-detail/InvoiceExportSheet";
@@ -65,6 +66,22 @@ const InvoiceDetail = () => {
   const navigate = useNavigate();
   const currentUser = useSelector((s: any) => s.auth.currentUser);
   const [invoice, setInvoice] = useState<InvoiceData | null>(null);
+  // The detail page follows the invoice business's (sub-)template
+  // profile like the form does: «کارت مشتری/دفتر» and the «مبلغ
+  // استعلامی» column exist only for the trades that use them. A
+  // legacy invoice that already carries quoted amounts keeps its
+  // column visible regardless.
+  const { businesses, current: currentBusiness } = useBusiness();
+  const detailProfile = (
+    businesses.find((b) => b.id === invoice?.business) ?? currentBusiness
+  )?.invoice_profile;
+  const showPaymentCards = detailProfile
+    ? Boolean(detailProfile.payment_cards)
+    : true;
+  const showQuotedCol = detailProfile
+    ? Boolean(detailProfile.quoted_amount) ||
+      (invoice?.items ?? []).some((it) => Number(it.extra_price) > 0)
+    : true;
   const [paperSize, setPaperSize] = useState("a5");
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [invoiceFields, setInvoiceFields] = useState<InvoiceFields>({
@@ -790,7 +807,7 @@ const InvoiceDetail = () => {
                 کارمزد توسط مشتری پرداخت شده است
               </label>
             )}
-            {!isPaidOperator && (
+            {showPaymentCards && !isPaidOperator && (
               <label className="flex items-center gap-2 rounded-xl border border-slate-600 bg-slate-700 px-3 py-2 text-sm text-slate-300">
                 <span>کارت پرداخت</span>
                 <select
@@ -1175,9 +1192,11 @@ const InvoiceDetail = () => {
                     <th className="text-right py-3 px-2 font-medium">
                       مبلغ پرداختی
                     </th>
-                    <th className="text-right py-3 px-2 font-medium">
-                      مبلغ استعلامی
-                    </th>
+                    {showQuotedCol && (
+                      <th className="text-right py-3 px-2 font-medium">
+                        مبلغ استعلامی
+                      </th>
+                    )}
                     <th className="text-right py-3 px-2 font-medium">
                       جمع ردیف
                     </th>
@@ -1205,11 +1224,13 @@ const InvoiceDetail = () => {
                       <td className="py-3 px-2 text-slate-300">
                         {fmt(item.main_price)}
                       </td>
-                      <td className="py-3 px-2 text-slate-400">
-                        {Number(item.extra_price) > 0
-                          ? fmt(item.extra_price)
-                          : "—"}
-                      </td>
+                      {showQuotedCol && (
+                        <td className="py-3 px-2 text-slate-400">
+                          {Number(item.extra_price) > 0
+                            ? fmt(item.extra_price)
+                            : "—"}
+                        </td>
+                      )}
                       <td className="py-3 px-2 text-white font-semibold">
                         {fmt(item.line_total)}
                       </td>
@@ -1974,6 +1995,7 @@ const InvoiceDetail = () => {
       )}
       <InvoiceExportSheet
         invoice={invoice}
+        showQuoted={showQuotedCol}
         profile={profile}
         customerInfo={customerInfo}
         subtotal={subtotal}

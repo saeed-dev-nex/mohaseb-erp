@@ -203,6 +203,27 @@ class BusinessViewSet(viewsets.ModelViewSet):
             'removed_closing_entries': result['removed_closing_entries'],
         })
 
+    @action(detail=True, methods=['get'], url_path='member-candidates')
+    def member_candidates(self, request, pk=None):
+        """Users who are NOT members of this business yet — feeds the
+        member-picker dropdown in User Management (managers only)."""
+        business = self.get_object()
+        self._require_manage(business)
+        member_ids = business.memberships.values_list('user_id', flat=True)
+        users = (
+            User.objects.exclude(id__in=member_ids)
+            .order_by('username')[:200]
+        )
+        return Response([
+            {
+                'id': user.id,
+                'username': user.username,
+                'full_name': user.get_full_name(),
+                'is_active': user.is_active,
+            }
+            for user in users
+        ])
+
     @action(detail=True, methods=['get', 'post'], url_path='members')
     def members(self, request, pk=None):
         business = self.get_object()

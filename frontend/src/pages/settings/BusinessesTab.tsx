@@ -39,6 +39,7 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
   const [form, setForm] = useState({
     name: "",
     template_key: "services_repair",
+    subtemplate_key: "",
     person_type: "legal" as "legal" | "individual",
     national_id: "",
     phone: "",
@@ -73,6 +74,7 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
 
   const [identityForm, setIdentityForm] = useState({
     name: "",
+    subtemplate_key: "",
     person_type: "legal" as "legal" | "individual",
     legal_name: "",
     national_id: "",
@@ -87,6 +89,7 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
     if (!business) return;
     setIdentityForm({
       name: business.name,
+      subtemplate_key: business.subtemplate_key ?? "",
       person_type: business.person_type,
       legal_name: business.legal_name ?? "",
       national_id: business.national_id ?? "",
@@ -137,6 +140,7 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
       setForm({
         name: "",
         template_key: "services_repair",
+        subtemplate_key: "",
         person_type: "legal",
         national_id: "",
         phone: "",
@@ -325,12 +329,35 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
               className={inp}
               value={form.template_key}
               onChange={(e) =>
-                setForm({ ...form, template_key: e.target.value })
+                setForm({
+                  ...form,
+                  template_key: e.target.value,
+                  subtemplate_key: "",
+                })
               }
             >
               {templates.map((template) => (
                 <option key={template.key} value={template.key}>
                   {template.title}
+                </option>
+              ))}
+            </select>
+          </F>
+          <F label="زیرقالب شغلی">
+            <select
+              className={inp}
+              value={form.subtemplate_key}
+              onChange={(e) =>
+                setForm({ ...form, subtemplate_key: e.target.value })
+              }
+            >
+              <option value="">عمومی (بدون زیرقالب)</option>
+              {(
+                templates.find((t) => t.key === form.template_key)
+                  ?.subtemplates ?? []
+              ).map((sub) => (
+                <option key={sub.key} value={sub.key}>
+                  {sub.title}
                 </option>
               ))}
             </select>
@@ -412,6 +439,28 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
                 >
                   <option value="legal">حقوقی (شرکت / مؤسسه)</option>
                   <option value="individual">حقیقی (شخص / مغازه)</option>
+                </select>
+              </F>
+              <F label="زیرقالب شغلی">
+                <select
+                  className={inp}
+                  value={identityForm.subtemplate_key}
+                  onChange={(e) =>
+                    setIdentityForm({
+                      ...identityForm,
+                      subtemplate_key: e.target.value,
+                    })
+                  }
+                >
+                  <option value="">عمومی (بدون زیرقالب)</option>
+                  {(
+                    templates.find((t) => t.key === selected?.template_key)
+                      ?.subtemplates ?? []
+                  ).map((sub) => (
+                    <option key={sub.key} value={sub.key}>
+                      {sub.title}
+                    </option>
+                  ))}
                 </select>
               </F>
               <F label="نام قانونی / نام کامل">
@@ -498,8 +547,10 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
             icon="🧾"
           >
             <p className="text-sm text-slate-300">
-              قالب «{selected.template_title}» تعیین می‌کند فاکتور این کسب‌وکار
-              چه شکلی باشد:{" "}
+              قالب «{selected.template_title}»
+              {selected.subtemplate_title &&
+                ` — زیرقالب «${selected.subtemplate_title}»`}{" "}
+              تعیین می‌کند فاکتور این کسب‌وکار چه شکلی باشد:{" "}
               {selected.invoice_profile.vehicle
                 ? "بلوک مشخصات خودرو دارد"
                 : "بلوک خودرو ندارد"}

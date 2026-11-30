@@ -305,6 +305,13 @@ export const staffAPI = {
   list: (params: Params = {}) => api.get("staff/", { params }),
   create: (data: Payload) => api.post("staff/", data),
   update: (id: Id, data: Payload) => api.put(`staff/${id}/`, data),
+  uploadPhoto: (id: Id, file: File) => {
+    const formData = new FormData();
+    formData.append("photo", file);
+    return api.patch(`staff/${id}/`, formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
   delete: (id: Id) => api.delete(`staff/${id}/`),
   performance: (id: Id, params: Params = {}) =>
     api.get(`staff/${id}/performance/`, { params }),
@@ -366,6 +373,8 @@ export interface InvoiceProfile {
   vehicle: boolean;
   extras: InvoiceExtraField[];
   payment_cards?: boolean;
+  quoted_amount?: boolean;
+  commission?: boolean;
 }
 
 export interface RolePreset {
@@ -387,6 +396,8 @@ export interface Business {
   name: string;
   template_key: string;
   template_title: string;
+  subtemplate_key: string;
+  subtemplate_title: string;
   terminology: Record<string, string>;
   invoice_profile: InvoiceProfile;
   catalog_profile: CatalogProfile;
@@ -405,6 +416,17 @@ export interface Business {
   is_active: boolean;
 }
 
+export interface BusinessSubtemplate {
+  key: string;
+  title: string;
+  description: string;
+  modules: string[];
+  terminology: Record<string, string>;
+  invoice_profile: InvoiceProfile;
+  catalog_profile: CatalogProfile;
+  catalog: { title: string; default_main_price: number }[];
+}
+
 export interface BusinessTemplate {
   key: string;
   title: string;
@@ -412,7 +434,9 @@ export interface BusinessTemplate {
   modules: string[];
   terminology: Record<string, string>;
   invoice_profile: InvoiceProfile;
+  catalog_profile: CatalogProfile;
   catalog: { title: string; default_main_price: number }[];
+  subtemplates: BusinessSubtemplate[];
 }
 
 export const businessesAPI = {
@@ -457,6 +481,10 @@ export const businessesAPI = {
       {},
     ),
   members: (businessId: number) => api.get(`businesses/${businessId}/members/`),
+  memberCandidates: (businessId: number) =>
+    api.get<
+      { id: number; username: string; full_name: string; is_active: boolean }[]
+    >(`businesses/${businessId}/member-candidates/`),
   addMember: (businessId: number, data: { username: string; role: string }) =>
     api.post(`businesses/${businessId}/members/`, data),
   removeMember: (businessId: number, userId: number) =>
@@ -841,6 +869,8 @@ export const inventoryAPI = {
     api.patch<Product>(`products/${id}/`, data),
   deleteProduct: (id: number) => api.delete(`products/${id}/`),
   categories: () => api.get<ProductCategory[]>("product-categories/"),
+  generateBarcode: () =>
+    api.get<{ barcode: string }>("products/generate-barcode/"),
   createCategory: (data: { name: string; parent?: number | null }) =>
     api.post<ProductCategory>("product-categories/", data),
   updateCategory: (
@@ -891,73 +921,6 @@ export const inventoryAPI = {
 };
 
 // ---- Manufacturing (تولید) ----
-export interface BomLine {
-  id?: number;
-  component: number;
-  component_name?: string;
-  component_code?: string;
-  component_unit?: string;
-  quantity: number | string;
-}
-
-export interface BillOfMaterials {
-  id: number;
-  business: number;
-  product: number;
-  product_name: string;
-  product_code: string;
-  is_active: boolean;
-  note: string;
-  lines: BomLine[];
-}
-
-export interface ProductionConsumption {
-  id: number;
-  component: number;
-  component_name: string;
-  component_code: string;
-  quantity: number;
-  unit_cost: number;
-  total: number;
-}
-
-export interface ProductionOrder {
-  id: number;
-  business: number;
-  fiscal_year: number;
-  number: number;
-  product: number;
-  product_name: string;
-  product_code: string;
-  bom: number | null;
-  quantity: number;
-  warehouse: number;
-  warehouse_name: string;
-  date: string;
-  status: "draft" | "completed" | "cancelled";
-  status_display: string;
-  extra_cost: number;
-  unit_material_cost: number;
-  total_material_cost: number;
-  consumptions: ProductionConsumption[];
-}
-
-export const productionAPI = {
-  boms: () => api.get<BillOfMaterials[]>("boms/"),
-  createBom: (data: Payload) => api.post<BillOfMaterials>("boms/", data),
-  updateBom: (id: number, data: Payload) =>
-    api.put<BillOfMaterials>(`boms/${id}/`, data),
-  deleteBom: (id: number) => api.delete(`boms/${id}/`),
-  orders: () => api.get<{ results: ProductionOrder[] }>("production-orders/"),
-  createOrder: (data: Payload) =>
-    api.post<ProductionOrder>("production-orders/", data),
-  deleteOrder: (id: number) => api.delete(`production-orders/${id}/`),
-  completeOrder: (id: number) =>
-    api.post<ProductionOrder>(`production-orders/${id}/complete/`, {}),
-  cancelOrder: (id: number) =>
-    api.post<ProductionOrder>(`production-orders/${id}/cancel/`, {}),
-};
-
 // ---- Restaurant POS (صندوق رستوران) ----
 export interface RestaurantTable {
   id: number;
@@ -1086,6 +1049,18 @@ export interface EmploymentProfile {
   bank_iban: string;
   contract_type: string;
   contract_type_display: string;
+  hire_date: string | null;
+  contract_end_date: string | null;
+  father_name: string;
+  birth_date: string | null;
+  education: string;
+  marital_status: string;
+  military_status: string;
+  job_title: string;
+  department: string;
+  address: string;
+  emergency_name: string;
+  emergency_phone: string;
   base_salary: number;
   housing_allowance: number;
   food_allowance: number;
@@ -1105,6 +1080,14 @@ export interface Payslip {
   overtime_hours: number;
   other_additions: number;
   other_deductions: number;
+  loan_deduction: number;
+  loan_payments: {
+    id: number;
+    loan: number;
+    loan_title: string;
+    loan_kind: string;
+    amount: number;
+  }[];
   base_pay: number;
   housing: number;
   food: number;
@@ -1117,6 +1100,25 @@ export interface Payslip {
   taxable_income: number;
   tax: number;
   net: number;
+}
+
+export interface EmployeeLoan {
+  id: number;
+  profile: number;
+  staff_name: string;
+  kind: string;
+  kind_display: string;
+  title: string;
+  total_amount: number;
+  installment_amount: number;
+  installments_count: number;
+  start_year: number;
+  start_month: number;
+  is_active: boolean;
+  note: string;
+  paid_amount: number;
+  remaining_amount: number;
+  paid_installments: number;
 }
 
 export interface PayrollPeriod {
@@ -1169,6 +1171,15 @@ export const payrollAPI = {
     }),
 };
 
+export const employeeLoansAPI = {
+  list: (params: Params = {}) =>
+    api.get<EmployeeLoan[]>("employee-loans/", { params }),
+  create: (data: Payload) => api.post<EmployeeLoan>("employee-loans/", data),
+  update: (id: number, data: Payload) =>
+    api.patch<EmployeeLoan>(`employee-loans/${id}/`, data),
+  delete: (id: number) => api.delete(`employee-loans/${id}/`),
+};
+
 // ---- First-run setup wizard ----
 export const setupAPI = {
   status: () =>
@@ -1202,19 +1213,33 @@ export interface RegistrationCode {
   used_at: string | null;
   used_by_username: string;
   revoked: boolean;
+  business: number | null;
+  business_name: string;
+  role: string;
+  role_display: string;
 }
 
 export const registrationCodesAPI = {
   list: () => api.get<RegistrationCode[]>("registration-codes/"),
-  generate: (data: { count: number; note?: string; valid_days?: number }) =>
-    api.post<{ codes: string[] }>("registration-codes/", data),
+  generate: (data: {
+    count: number;
+    note?: string;
+    valid_days?: number;
+    business?: number;
+    role?: string;
+  }) => api.post<{ codes: string[] }>("registration-codes/", data),
   revoke: (id: number) =>
     api.post<RegistrationCode>(`registration-codes/${id}/revoke/`, {}),
 };
 
 export const registrationAPI = {
   checkCode: (code: string) =>
-    api.post<{ valid: boolean }>("registration/check-code/", { code }),
+    api.post<{
+      valid: boolean;
+      business_name?: string;
+      role_display?: string;
+      pending_approval?: boolean;
+    }>("registration/check-code/", { code }),
   register: (data: Payload) => api.post("registration/register/", data),
   verifyEmail: (data: { username: string; code: string }) =>
     api.post("registration/verify-email/", data),

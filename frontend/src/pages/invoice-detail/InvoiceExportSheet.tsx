@@ -12,6 +12,7 @@ import type {
 type Props = {
   invoice: InvoiceData;
   profile: BusinessProfile | null;
+  showQuoted?: boolean;
   customerInfo: CustomerInfo | null;
   subtotal: number;
   taxAmount: number;
@@ -27,6 +28,7 @@ type Props = {
 export const InvoiceExportSheet = ({
   invoice,
   profile,
+  showQuoted = true,
   customerInfo,
   subtotal,
   taxAmount,
@@ -373,16 +375,18 @@ export const InvoiceExportSheet = ({
             >
               مبلغ پرداختی
             </th>
-            <th
-              style={{
-                padding: "8px",
-                textAlign: "right",
-                fontWeight: "600",
-                color: "#374151",
-              }}
-            >
-              مبلغ استعلامی
-            </th>
+            {showQuoted && (
+              <th
+                style={{
+                  padding: "8px",
+                  textAlign: "right",
+                  fontWeight: "600",
+                  color: "#374151",
+                }}
+              >
+                مبلغ استعلامی
+              </th>
+            )}
             <th
               style={{
                 padding: "8px",
@@ -422,9 +426,11 @@ export const InvoiceExportSheet = ({
               </td>
               <td style={{ padding: "8px" }}>{item.quantity}</td>
               <td style={{ padding: "8px" }}>{fmt(item.main_price)}</td>
-              <td style={{ padding: "8px", color: "#6b7280" }}>
-                {Number(item.extra_price) > 0 ? fmt(item.extra_price) : "—"}
-              </td>
+              {showQuoted && (
+                <td style={{ padding: "8px", color: "#6b7280" }}>
+                  {Number(item.extra_price) > 0 ? fmt(item.extra_price) : "—"}
+                </td>
+              )}
               <td style={{ padding: "8px", fontWeight: "600" }}>
                 {fmt(item.line_total)}
               </td>

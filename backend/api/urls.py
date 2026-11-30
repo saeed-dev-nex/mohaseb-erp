@@ -12,10 +12,10 @@ from .views import (
     IncomeStatementView, BalanceSheetView,
     WarehouseViewSet, ProductViewSet, ProductCategoryViewSet, PurchaseInvoiceViewSet, KardexView, StockAdjustView,
     StockTransferViewSet, StockCountViewSet, InventoryAlertsView, InventorySettingsView,
-    BillOfMaterialsViewSet, ProductionOrderViewSet,
     RestaurantTableViewSet, PosOrderViewSet,
     WorkShiftViewSet, LeaveRequestViewSet, AttendanceRecordViewSet,
     EmploymentProfileViewSet, PayrollPeriodViewSet, PayrollSettingsView, PayslipViewSet,
+    EmployeeLoanViewSet,
     TaxSettingsView, VatReportView, SeasonalReportView, MoadianSubmissionViewSet,
     FixedAssetViewSet, DepreciationRunViewSet,
     SetupStatusView, SetupTestDatabaseView, SetupConfigureDatabaseView,
@@ -61,8 +61,6 @@ router.register(r'product-categories', ProductCategoryViewSet, basename='product
 router.register(r'purchases', PurchaseInvoiceViewSet, basename='purchase')
 router.register(r'stock-transfers', StockTransferViewSet, basename='stock-transfer')
 router.register(r'stock-counts', StockCountViewSet, basename='stock-count')
-router.register(r'boms', BillOfMaterialsViewSet, basename='bom')
-router.register(r'production-orders', ProductionOrderViewSet, basename='production-order')
 router.register(r'pos-tables', RestaurantTableViewSet, basename='pos-table')
 router.register(r'pos-orders', PosOrderViewSet, basename='pos-order')
 router.register(r'hr/shifts', WorkShiftViewSet, basename='hr-shift')
@@ -71,6 +69,7 @@ router.register(r'hr/attendance', AttendanceRecordViewSet, basename='hr-attendan
 router.register(r'employment-profiles', EmploymentProfileViewSet, basename='employment-profile')
 router.register(r'payroll-periods', PayrollPeriodViewSet, basename='payroll-period')
 router.register(r'payslips', PayslipViewSet, basename='payslip')
+router.register(r'employee-loans', EmployeeLoanViewSet, basename='employee-loan')
 router.register(r'moadian-submissions', MoadianSubmissionViewSet, basename='moadian-submission')
 router.register(r'fixed-assets', FixedAssetViewSet, basename='fixed-asset')
 router.register(r'depreciation-runs', DepreciationRunViewSet, basename='depreciation-run')

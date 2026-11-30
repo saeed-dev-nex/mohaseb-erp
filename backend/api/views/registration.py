@@ -83,11 +83,43 @@ class RegistrationCodeViewSet(viewsets.ModelViewSet):
             valid_days = int(valid_days) if valid_days else None
         except (TypeError, ValueError):
             raise ValidationError({'valid_days': 'مهلت باید عدد (روز) باشد.'})
+        # Optional business binding: the code then onboards its user
+        # into one business with a fixed role, pending admin approval.
+        business = None
+        role = str(request.data.get('role') or '').strip()
+        business_id = request.data.get('business')
+        if business_id:
+            from ..models import Business, BusinessMembership
+
+            business = Business.objects.filter(id=business_id).first()
+            if business is None:
+                raise ValidationError({'business': 'کسب‌وکار یافت نشد.'})
+            if role:
+                if role not in dict(BusinessMembership.ROLE_CHOICES):
+                    raise ValidationError({'role': 'نقش نامعتبر است.'})
+                from ..business_templates import template_role_presets
+
+                allowed_roles = {'owner'} | {
+                    preset['key']
+                    for preset in template_role_presets(business.template_key)
+                }
+                if role not in allowed_roles:
+                    raise ValidationError(
+                        {'role': 'این نقش برای نوع شغل این کسب‌وکار تعریف نشده است.'}
+                    )
+            else:
+                role = 'operator'
+        elif role:
+            raise ValidationError(
+                {'role': 'نقش فقط همراه با انتخاب کسب‌وکار معنا دارد.'}
+            )
         codes = create_registration_codes(
             created_by=request.user,
             count=count,
             note=str(request.data.get('note') or '')[:200],
             valid_days=valid_days,
+            business=business,
+            role=role,
         )
         # The plain codes exist only in this response — only hashes
         # are stored — so the UI must show/copy them now.
@@ -118,7 +150,14 @@ class CheckRegistrationCodeView(APIView):
                 {'valid': False, 'detail': 'کد مجوز معتبر نیست، مصرف شده یا منقضی است.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        return Response({'valid': True})
+        payload = {'valid': True}
+        if code.business_id:
+            payload['business_name'] = code.business.name
+            payload['role_display'] = (
+                code.get_role_display() if code.role else 'اپراتور'
+            )
+            payload['pending_approval'] = True
+        return Response(payload)
 
 
 class RegisterView(APIView):
@@ -165,6 +204,19 @@ class RegisterView(APIView):
             code.used_at = timezone.now()
             code.used_by = user
             code.save(update_fields=['used_at', 'used_by'])
+            if code.business_id:
+                # Business-bound code: join the business right away with
+                # the code's role (access follows the role presets); the
+                # account itself stays inactive until an admin approves
+                # it in User Management.
+                from ..models import BusinessMembership
+
+                BusinessMembership.objects.create(
+                    user=user,
+                    business=code.business,
+                    role=code.role or 'operator',
+                    is_default=True,
+                )
             get_security_profile(user)
             issue_one_time_code(user, 'verify_email')
         return Response(
@@ -195,11 +247,25 @@ class VerifyEmailView(APIView):
                 {'detail': 'کد تأیید نادرست یا منقضی است.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        user.is_active = True
-        user.save(update_fields=['is_active'])
         profile = get_security_profile(user)
         profile.email_verified = True
         profile.save(update_fields=['email_verified'])
+        # Business-bound registrations wait for the admin's final
+        # approval in User Management — email verification alone does
+        # not activate them. Platform (self-serve) accounts activate
+        # here, exactly as before.
+        pending_approval = RegistrationCode.objects.filter(
+            used_by=user, business__isnull=False,
+        ).exists()
+        if pending_approval:
+            return Response({
+                'verified': True,
+                'pending_approval': True,
+                'detail': 'ایمیل شما تأیید شد. حساب‌تان پس از تأیید نهایی مدیر '
+                          'کسب‌وکار فعال می‌شود و آن زمان می‌توانید وارد شوید.',
+            })
+        user.is_active = True
+        user.save(update_fields=['is_active'])
         return Response({'verified': True, 'detail': 'حساب فعال شد؛ حالا می‌توانید وارد شوید.'})
 
 

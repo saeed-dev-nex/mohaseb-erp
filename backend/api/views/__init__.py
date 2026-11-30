@@ -24,10 +24,9 @@ from .inventory import (
     StockTransferViewSet, WarehouseViewSet,
 )
 from .payroll import (
-    EmploymentProfileViewSet, PayrollPeriodViewSet, PayrollSettingsView,
-    PayslipViewSet,
+    EmployeeLoanViewSet, EmploymentProfileViewSet, PayrollPeriodViewSet,
+    PayrollSettingsView, PayslipViewSet,
 )
-from .production import BillOfMaterialsViewSet, ProductionOrderViewSet
 from .pos import PosOrderViewSet, RestaurantTableViewSet
 from .hr import AttendanceRecordViewSet, LeaveRequestViewSet, WorkShiftViewSet
 from .tax import (
@@ -63,8 +62,8 @@ __all__ = [
     'TrialBalanceView', 'AccountLedgerView', 'IncomeStatementView', 'BalanceSheetView',
     'WarehouseViewSet', 'ProductViewSet', 'PurchaseInvoiceViewSet',
     'KardexView', 'StockAdjustView',
-    'EmploymentProfileViewSet', 'PayrollPeriodViewSet', 'PayrollSettingsView',
-    'PayslipViewSet',
+    'EmployeeLoanViewSet', 'EmploymentProfileViewSet', 'PayrollPeriodViewSet',
+    'PayrollSettingsView', 'PayslipViewSet',
     'TaxSettingsView', 'VatReportView', 'SeasonalReportView',
     'MoadianSubmissionViewSet', 'FixedAssetViewSet', 'DepreciationRunViewSet',
     'SetupStatusView', 'SetupTestDatabaseView', 'SetupConfigureDatabaseView',

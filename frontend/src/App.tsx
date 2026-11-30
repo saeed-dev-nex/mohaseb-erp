@@ -35,7 +35,6 @@ const UserPerformancePage = lazy(() => import("./pages/UserPerformancePage"));
 const Chat = lazy(() => import("./pages/Chat"));
 const AccountingPage = lazy(() => import("./pages/AccountingPage"));
 const InventoryPage = lazy(() => import("./pages/InventoryPage"));
-const ProductionPage = lazy(() => import("./pages/ProductionPage"));
 const PosPage = lazy(() => import("./pages/PosPage"));
 const HrPage = lazy(() => import("./pages/HrPage"));
 const PayrollPage = lazy(() => import("./pages/PayrollPage"));
@@ -268,16 +267,6 @@ function App() {
                 element={
                   <ModuleRoute module="inventory">
                     <InventoryPage />
-                  </ModuleRoute>
-                }
-              />
-
-              {/* Manufacturing: BOM + production orders */}
-              <Route
-                path="production"
-                element={
-                  <ModuleRoute module="inventory">
-                    <ProductionPage />
                   </ModuleRoute>
                 }
               />
