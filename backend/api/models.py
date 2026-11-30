@@ -672,7 +672,7 @@ class Expense(models.Model):
     category = models.ForeignKey(ExpenseCategory, on_delete=models.SET_NULL, null=True, blank=True, verbose_name='دسته')
     title = models.CharField(max_length=255, verbose_name='عنوان')
     amount = models.DecimalField(max_digits=15, decimal_places=0, validators=[MinValueValidator(1)], verbose_name='مبلغ')
-    date = models.DateField(default=timezone.now, verbose_name='تاریخ')
+    date = models.DateField(default=timezone.localdate, verbose_name='تاریخ')
     description = models.TextField(blank=True, verbose_name='توضیحات')
     created_at = models.DateTimeField(auto_now_add=True)
 
