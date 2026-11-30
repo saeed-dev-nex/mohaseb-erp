@@ -481,6 +481,10 @@ export const businessesAPI = {
       {},
     ),
   members: (businessId: number) => api.get(`businesses/${businessId}/members/`),
+  memberCandidates: (businessId: number) =>
+    api.get<
+      { id: number; username: string; full_name: string; is_active: boolean }[]
+    >(`businesses/${businessId}/member-candidates/`),
   addMember: (businessId: number, data: { username: string; role: string }) =>
     api.post(`businesses/${businessId}/members/`, data),
   removeMember: (businessId: number, userId: number) =>
@@ -1209,19 +1213,33 @@ export interface RegistrationCode {
   used_at: string | null;
   used_by_username: string;
   revoked: boolean;
+  business: number | null;
+  business_name: string;
+  role: string;
+  role_display: string;
 }
 
 export const registrationCodesAPI = {
   list: () => api.get<RegistrationCode[]>("registration-codes/"),
-  generate: (data: { count: number; note?: string; valid_days?: number }) =>
-    api.post<{ codes: string[] }>("registration-codes/", data),
+  generate: (data: {
+    count: number;
+    note?: string;
+    valid_days?: number;
+    business?: number;
+    role?: string;
+  }) => api.post<{ codes: string[] }>("registration-codes/", data),
   revoke: (id: number) =>
     api.post<RegistrationCode>(`registration-codes/${id}/revoke/`, {}),
 };
 
 export const registrationAPI = {
   checkCode: (code: string) =>
-    api.post<{ valid: boolean }>("registration/check-code/", { code }),
+    api.post<{
+      valid: boolean;
+      business_name?: string;
+      role_display?: string;
+      pending_approval?: boolean;
+    }>("registration/check-code/", { code }),
   register: (data: Payload) => api.post("registration/register/", data),
   verifyEmail: (data: { username: string; code: string }) =>
     api.post("registration/verify-email/", data),

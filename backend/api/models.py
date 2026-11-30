@@ -2377,6 +2377,18 @@ class RegistrationCode(models.Model):
         related_name='registration_code_used', verbose_name='مصرف‌کننده',
     )
     revoked = models.BooleanField(default=False, verbose_name='باطل‌شده')
+    # Business-bound codes: the account created with the code joins
+    # this business with this role and stays inactive until an admin
+    # approves it (platform codes without a business keep the
+    # self-serve flow: email verification activates the account).
+    business = models.ForeignKey(
+        'Business', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='registration_codes', verbose_name='کسب‌وکار مقصد',
+    )
+    role = models.CharField(
+        max_length=16, blank=True, default='',
+        choices=BusinessMembership.ROLE_CHOICES, verbose_name='نقش در کسب‌وکار',
+    )
 
     class Meta:
         ordering = ['-id']

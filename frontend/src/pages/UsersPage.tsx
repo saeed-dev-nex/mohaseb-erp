@@ -80,9 +80,18 @@ type MemberRow = {
   id: number;
   user: number;
   username: string;
+  user_is_active?: boolean;
   role: string;
+  role_display?: string;
   is_default: boolean;
   created_at?: string | null;
+};
+
+type MemberCandidate = {
+  id: number;
+  username: string;
+  full_name: string;
+  is_active: boolean;
 };
 
 const OWNER_CARD = {
@@ -125,9 +134,10 @@ function BusinessMembersPanel({
     presets[0]?.key ??
     "manager";
   const [members, setMembers] = useState<MemberRow[]>([]);
+  const [candidates, setCandidates] = useState<MemberCandidate[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [panelError, setPanelError] = useState("");
-  const [form, setForm] = useState({ username: "", role: everydayRole });
+  const [form, setForm] = useState({ userId: "", role: everydayRole });
   const [adding, setAdding] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<MemberRow | null>(null);
 
@@ -141,14 +151,22 @@ function BusinessMembersPanel({
     } finally {
       setLoadingMembers(false);
     }
-  }, [business.id]);
+    if (canManage) {
+      try {
+        const { data } = await businessesAPI.memberCandidates(business.id);
+        setCandidates(data);
+      } catch {
+        setCandidates([]);
+      }
+    }
+  }, [business.id, canManage]);
 
   useEffect(() => {
     void loadMembers();
   }, [loadMembers]);
 
   useEffect(() => {
-    setForm({ username: "", role: everydayRole });
+    setForm({ userId: "", role: everydayRole });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business.id]);
 
@@ -156,23 +174,19 @@ function BusinessMembersPanel({
   const selectedRole = roleInfo(form.role);
 
   const addMember = async () => {
-    if (!form.username.trim()) return;
+    const candidate = candidates.find((c) => String(c.id) === form.userId);
+    if (!candidate) return;
     setAdding(true);
     setPanelError("");
     try {
       await businessesAPI.addMember(business.id, {
-        username: form.username.trim(),
+        username: candidate.username,
         role: form.role,
       });
-      setForm((f) => ({ ...f, username: "" }));
+      setForm((f) => ({ ...f, userId: "" }));
       await loadMembers();
     } catch (e) {
-      setPanelError(
-        formatApiError(
-          e,
-          "افزودن عضو انجام نشد. نام کاربری باید دقیقاً نام یک حساب موجود باشد.",
-        ),
-      );
+      setPanelError(formatApiError(e, "افزودن عضو انجام نشد."));
     } finally {
       setAdding(false);
     }
@@ -290,6 +304,11 @@ function BusinessMembersPanel({
                           شما
                         </span>
                       )}
+                      {member.user_is_active === false && (
+                        <span className="px-2 py-0.5 bg-amber-500/20 text-amber-300 text-[10px] rounded-full border border-amber-500/30">
+                          در انتظار تأیید مدیر
+                        </span>
+                      )}
                     </p>
                     <p className="text-slate-500 text-xs">
                       {info?.label ?? member.role}
@@ -348,17 +367,30 @@ function BusinessMembersPanel({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs text-slate-400 mb-1.5">
-                نام کاربری
+                کاربر
               </label>
-              <input
-                value={form.username}
+              <select
+                value={form.userId}
                 onChange={(e) =>
-                  setForm((f) => ({ ...f, username: e.target.value }))
+                  setForm((f) => ({ ...f, userId: e.target.value }))
                 }
                 className="w-full px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500"
-                placeholder="نام کاربری حساب موجود"
-                dir="ltr"
-              />
+              >
+                <option value="">انتخاب کاربر…</option>
+                {candidates.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.username}
+                    {c.full_name ? ` — ${c.full_name}` : ""}
+                    {!c.is_active ? " (غیرفعال — در انتظار تأیید)" : ""}
+                  </option>
+                ))}
+              </select>
+              {candidates.length === 0 && (
+                <p className="text-[11px] text-slate-500 mt-1">
+                  همهٔ کاربران موجود عضو این کسب‌وکارند؛ برای شخص تازه از دکمهٔ
+                  «کاربر جدید» حساب بسازید.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs text-slate-400 mb-1.5">
@@ -381,7 +413,7 @@ function BusinessMembersPanel({
             <div className="flex items-end">
               <button
                 onClick={() => void addMember()}
-                disabled={!form.username.trim() || adding}
+                disabled={!form.userId || adding}
                 className="w-full py-2.5 bg-gradient-to-l from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:opacity-40 text-white rounded-xl font-medium text-sm transition-all"
               >
                 {adding ? "در حال افزودن…" : "افزودن عضو"}
@@ -459,9 +491,21 @@ export default function UsersPage() {
   // Stage 6: module-access editor state (null = not loaded for this user)
   const [accessForm, setAccessForm] = useState<ModuleAccessMap | null>(null);
   const [accessMode, setAccessMode] = useState("default");
-
   const isAdmin = currentUser?.is_superuser;
-  const { current: currentBusiness } = useBusiness();
+  const { current: currentBusiness, businesses } = useBusiness();
+  // New accounts can join a business right away, with a role of that
+  // business's trade — their module access follows the role presets.
+  const [assignBusinessId, setAssignBusinessId] = useState("");
+  const [assignRole, setAssignRole] = useState("");
+  const assignBusiness = businesses.find(
+    (b) => String(b.id) === assignBusinessId,
+  );
+  const assignRoleOptions = assignBusiness
+    ? [
+        OWNER_CARD,
+        ...(assignBusiness.role_presets ?? []).filter((p) => p.key !== "owner"),
+      ]
+    : [];
   const myRole = currentBusiness?.my_role ?? null;
   const isBusinessMember = Boolean(myRole);
   const canManageBusiness =
@@ -502,6 +546,14 @@ export default function UsersPage() {
     setFormError("");
     setAccessForm(null);
     setAccessMode("default");
+    const business = currentBusiness ?? businesses[0];
+    setAssignBusinessId(business ? String(business.id) : "");
+    const presets = business?.role_presets ?? [];
+    setAssignRole(
+      presets.find((p) => p.key === "seller" || p.key === "operator")?.key ??
+        presets[0]?.key ??
+        "manager",
+    );
     setShowModal(true);
   };
 
@@ -571,6 +623,23 @@ export default function UsersPage() {
         }
       } else {
         await usersAPI.create(payload);
+        // Join the chosen business with its trade role; module access
+        // is derived from that role automatically (role presets).
+        if (assignBusinessId && assignRole) {
+          try {
+            await businessesAPI.addMember(Number(assignBusinessId), {
+              username: form.username.trim(),
+              role: assignRole,
+            });
+          } catch {
+            setFormError(
+              "حساب ساخته شد، اما افزودن به کسب‌وکار انجام نشد؛ از پنل اعضا دوباره تلاش کنید.",
+            );
+            setSaving(false);
+            load();
+            return;
+          }
+        }
       }
       setShowModal(false);
       load();
@@ -789,11 +858,17 @@ export default function UsersPage() {
                               : "bg-red-500/20 text-red-300 border-red-500/30 hover:bg-red-500/30"
                           } ${isMe ? "cursor-default opacity-70" : "cursor-pointer"}`}
                             title={
-                              isMe ? "نمی‌توانید وضعیت خود را تغییر دهید" : ""
+                              isMe
+                                ? "نمی‌توانید وضعیت خود را تغییر دهید"
+                                : user.is_active
+                                  ? ""
+                                  : "تأیید و فعال‌سازی حساب"
                             }
                           >
-                            <span>{user.is_active ? "✅" : "❌"}</span>
-                            {user.is_active ? "فعال" : "غیرفعال"}
+                            <span>{user.is_active ? "✅" : "⏳"}</span>
+                            {user.is_active
+                              ? "فعال"
+                              : "در انتظار تأیید — فعال‌سازی"}
                           </button>
                         </td>
                         <td className="px-4 py-3.5 text-slate-400 text-xs">
@@ -997,6 +1072,69 @@ export default function UsersPage() {
                       {ROLE_OPTIONS.find((o) => o.value === form.role)?.label}
                     </p>
                   </div>
+
+                  {!editingUser && businesses.length > 0 && (
+                    <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700 space-y-3">
+                      <p className="text-slate-300 text-sm font-medium">
+                        🏢 عضویت در کسب‌وکار
+                      </p>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1.5">
+                            کسب‌وکار
+                          </label>
+                          <select
+                            value={assignBusinessId}
+                            onChange={(e) => {
+                              setAssignBusinessId(e.target.value);
+                              const target = businesses.find(
+                                (b) => String(b.id) === e.target.value,
+                              );
+                              const presets = target?.role_presets ?? [];
+                              setAssignRole(
+                                presets.find(
+                                  (p) =>
+                                    p.key === "seller" || p.key === "operator",
+                                )?.key ??
+                                  presets[0]?.key ??
+                                  "manager",
+                              );
+                            }}
+                            className="w-full px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500"
+                          >
+                            <option value="">بدون عضویت</option>
+                            {businesses.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1.5">
+                            نقش در کسب‌وکار
+                          </label>
+                          <select
+                            value={assignRole}
+                            onChange={(e) => setAssignRole(e.target.value)}
+                            disabled={!assignBusiness}
+                            className="w-full px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-50"
+                          >
+                            {assignRoleOptions.map((r) => (
+                              <option key={r.key} value={r.key}>
+                                {r.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                      <p className="text-slate-500 text-xs leading-6">
+                        نقش‌ها و دسترسی‌ها بر اساس صنف همین کسب‌وکارند؛ کاربر
+                        فقط بخش‌های مربوط به نقش خودش را می‌بیند و به بقیه
+                        دسترسی ندارد.
+                      </p>
+                    </div>
+                  )}
 
                   {editingUser && accessForm && (
                     <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700 space-y-3">

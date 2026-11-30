@@ -918,11 +918,17 @@ class FiscalYearSerializer(serializers.ModelSerializer):
 
 class BusinessMembershipSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True)
+    user_is_active = serializers.BooleanField(source='user.is_active', read_only=True)
+    role_display = serializers.SerializerMethodField()
 
     class Meta:
         model = BusinessMembership
-        fields = ['id', 'user', 'username', 'business', 'role', 'is_default', 'created_at']
+        fields = ['id', 'user', 'username', 'user_is_active', 'business',
+                  'role', 'role_display', 'is_default', 'created_at']
         read_only_fields = ['created_at']
+
+    def get_role_display(self, obj):
+        return obj.get_role_display()
 
 
 class BusinessSerializer(serializers.ModelSerializer):
@@ -1166,6 +1172,10 @@ class RegistrationCodeSerializer(serializers.ModelSerializer):
     created_by_username = serializers.CharField(
         source='created_by.username', read_only=True, default='',
     )
+    business_name = serializers.CharField(
+        source='business.name', read_only=True, default='',
+    )
+    role_display = serializers.SerializerMethodField()
 
     class Meta:
         model = RegistrationCode
@@ -1173,8 +1183,12 @@ class RegistrationCodeSerializer(serializers.ModelSerializer):
             'id', 'code_hint', 'note', 'status', 'created_by',
             'created_by_username', 'created_at', 'expires_at',
             'used_at', 'used_by', 'used_by_username', 'revoked',
+            'business', 'business_name', 'role', 'role_display',
         ]
         read_only_fields = fields
+
+    def get_role_display(self, obj):
+        return obj.get_role_display() if obj.role else ''
 
 
 # ---------------------------------------------------------------------------
