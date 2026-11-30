@@ -1,11 +1,34 @@
 /**
- * Mohaseb Pro Firefox Extension — Quick Invoice Creator
+ * Mohaseb ERP Firefox Extension — Quick Invoice Creator
  * ✅ Auto-saves form to storage (survives popup close)
  * ✅ Professional UI with glass-card design
  * Uses browser.* API (Firefox WebExtensions native Promise API)
+ * ✅ ERP: configurable server URL + business context (X-Business-Id)
  */
 
-const API = 'http://localhost:8000/api/';
+const DEFAULT_SERVER = 'http://localhost:8000';
+let API = DEFAULT_SERVER + '/api/';
+
+async function loadServerConfig() {
+  const saved = await storage.get('server_url');
+  const base = (saved || DEFAULT_SERVER).replace(/\/+$/, '');
+  API = base + '/api/';
+  const input = document.getElementById('server-url');
+  if (input) input.value = saved || DEFAULT_SERVER;
+}
+
+async function applyServerUrl(rawUrl) {
+  const base = (rawUrl || DEFAULT_SERVER).trim().replace(/\/+$/, '');
+  API = base + '/api/';
+  await storage.set('server_url', base);
+  // Ask for host permission for non-default origins (optional_permissions).
+  try {
+    const origin = new URL(base).origin + '/*';
+    if (origin !== 'http://localhost:8000/*' && browser.permissions?.request) {
+      await browser.permissions.request({ origins: [origin] });
+    }
+  } catch {}
+}
 const fmt = (n) => new Intl.NumberFormat('fa-IR').format(Number(n) || 0);
 const DRAFT_KEY = 'invoice_draft';
 
@@ -53,6 +76,8 @@ async function apiRequest(endpoint, options = {}) {
   const token = await authStorage.get('access_token');
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (token) headers['Authorization'] = `Bearer ${token}`;
+  const businessId = await storage.get('business_id');
+  if (businessId) headers['X-Business-Id'] = String(businessId);
 
   const resp = await fetch(API + endpoint, { ...options, headers });
 
@@ -179,6 +204,7 @@ $('login-btn').addEventListener('click', async () => {
   $('login-error').style.display = 'none';
 
   try {
+    await applyServerUrl($('server-url').value);
     const data = await fetch(API + 'token/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -214,6 +240,11 @@ $('logout-btn').addEventListener('click', async () => {
   showLoginView();
 });
 
+$('business-select').addEventListener('change', async (e) => {
+  await storage.set('business_id', e.target.value);
+  showInvoiceView();
+});
+
 // ═══════════════════════════════════════════
 // View Switching
 // ═══════════════════════════════════════════
@@ -223,10 +254,39 @@ function showLoginView() {
   $('success-view').style.display = 'none';
 }
 
+async function loadBusinesses() {
+  const select = $('business-select');
+  if (!select) return;
+  try {
+    const data = await apiRequest('businesses/');
+    const businesses = data.results || data;
+    select.innerHTML = '';
+    businesses.forEach((b) => {
+      const opt = document.createElement('option');
+      opt.value = String(b.id);
+      opt.textContent = b.name;
+      select.appendChild(opt);
+    });
+    const saved = await storage.get('business_id');
+    const chosen = businesses.some((b) => String(b.id) === String(saved))
+      ? String(saved)
+      : (businesses[0] ? String(businesses[0].id) : '');
+    if (chosen) {
+      select.value = chosen;
+      await storage.set('business_id', chosen);
+    }
+    select.style.display = businesses.length > 1 ? '' : 'none';
+  } catch {
+    select.style.display = 'none';
+  }
+}
+
 async function showInvoiceView() {
   $('login-view').style.display = 'none';
   $('invoice-view').style.display = 'block';
   $('success-view').style.display = 'none';
+
+  await loadBusinesses();
 
   try {
     const data = await apiRequest('services/');
@@ -576,6 +636,7 @@ $('minimize-btn').addEventListener('click', () => {
 // Init
 // ═══════════════════════════════════════════
 (async () => {
+  await loadServerConfig();
   const token = await authStorage.get('access_token');
   if (token) {
     try {

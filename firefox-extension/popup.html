@@ -11,10 +11,14 @@
   <div id="login-view" class="view">
     <div class="header">
       <div class="logo">⚡</div>
-      <h1>محاسب پرو</h1>
+      <h1>محاسب ERP</h1>
       <p class="subtitle">ابتدا وارد حساب کاربری شوید</p>
     </div>
     <div class="glass-card">
+      <div class="form-group">
+        <label>🖥️ آدرس سرور</label>
+        <input type="text" id="server-url" dir="ltr" placeholder="http://localhost:8000" />
+      </div>
       <div class="form-group">
         <label>👤 نام کاربری</label>
         <input type="text" id="login-username" placeholder="نام کاربری خود را وارد کنید" />
@@ -31,6 +35,10 @@
 
   <!-- Invoice View -->
   <div id="invoice-view" class="view" style="display:none;">
+    <div class="form-group" style="margin-bottom:8px;">
+      <label>🏢 کسب‌وکار</label>
+      <select id="business-select" style="display:none;"></select>
+    </div>
     <div class="header-row">
       <div class="header-left">
         <div class="logo-sm">⚡</div>
