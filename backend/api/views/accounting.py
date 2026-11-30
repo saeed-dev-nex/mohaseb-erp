@@ -1,7 +1,9 @@
 """Accounting endpoints (ERP phase 1): chart, journal, reports.
 
 Every accounting request is scoped to the caller's current business
-(the X-Business-Id header, membership-validated); without one the
+(the X-Business-Id header, membership-validated). When the header is
+missing or unusable, a member's default business (or their only
+membership) supplies the context; with no unambiguous business the
 endpoints answer 400, because accounting data has no meaning outside
 a business and its fiscal year. Writes need an owner/manager
 membership (the superuser counts as owner everywhere). Posted
@@ -19,7 +21,7 @@ from rest_framework.views import APIView
 
 from ..business_context import resolve_business
 from .common import HasBusinessModuleAccess
-from ..models import Account, FiscalYear, JournalEntry
+from ..models import Account, BusinessMembership, FiscalYear, JournalEntry
 from ..serializers import AccountSerializer, JournalEntrySerializer
 from ..services.accounting import (
     account_ledger, balance_sheet, income_statement, retry_on_number_conflict,
@@ -29,8 +31,36 @@ from ..services.accounting import (
 WRITE_ROLES = ('owner', 'manager')
 
 
+def _fallback_business(request):
+    """Accounting context when the client sent no usable header.
+
+    The X-Business-Id header lives in the browser's local storage; a
+    cleared or stale value (profile reset, second tab logging out,
+    restored backup with shifted ids) used to strand members on a
+    «کسب‌وکار جاری مشخص نیست» 400 even though the server knows exactly
+    which businesses they belong to. A member with a default business
+    — or with exactly one membership — has an unambiguous context, so
+    resolve to it. Genuinely ambiguous cases (several memberships, no
+    default) keep the explicit error.
+    """
+    user = getattr(request, 'user', None)
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return None
+    memberships = BusinessMembership.objects.filter(
+        user=user, business__is_active=True,
+    ).select_related('business')
+    default = memberships.filter(is_default=True).first()
+    if default is not None:
+        return default.business
+    if memberships.count() == 1:
+        return memberships.first().business
+    return None
+
+
 def _require_business(request):
     business = resolve_business(request)
+    if business is None:
+        business = _fallback_business(request)
     if business is None:
         raise ValidationError({'detail': 'کسب‌وکار جاری مشخص نیست؛ ابتدا از نوبار یک کسب‌وکار انتخاب کنید.'})
     return business
