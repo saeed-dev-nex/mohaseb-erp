@@ -42,12 +42,32 @@ from ..pagination import OptionalPageNumberPagination
 
 from .common import HasModuleAccess
 from ..module_access import effective_modules
+from ..business_context import legacy_scope_q, resolve_business
+from ..services.expenses import (
+    ensure_default_categories, post_expense, unpost_expense,
+)
 
 class ExpenseCategoryViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, HasModuleAccess]
     module_name = 'expenses'
     serializer_class = ExpenseCategorySerializer
-    queryset = ExpenseCategory.objects.all()
+    pagination_class = OptionalPageNumberPagination
+
+    def get_queryset(self):
+        business = resolve_business(self.request)
+        if business is not None:
+            if self.action == 'list':
+                ensure_default_categories(business)
+            return ExpenseCategory.objects.filter(
+                Q(business=business) | Q(business__isnull=True)
+            )
+        return ExpenseCategory.objects.filter(
+            legacy_scope_q(self.request.user)
+            | Q(business__isnull=True)
+        )
+
+    def perform_create(self, serializer):
+        serializer.save(business=resolve_business(self.request))
     pagination_class = OptionalPageNumberPagination
 
 class ExpenseViewSet(viewsets.ModelViewSet):
@@ -56,31 +76,57 @@ class ExpenseViewSet(viewsets.ModelViewSet):
     serializer_class = ExpenseSerializer
     pagination_class = OptionalPageNumberPagination
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        expense = serializer.save()
+        from rest_framework.exceptions import ValidationError
+
+        expense = serializer.save(business=resolve_business(self.request))
+        try:
+            post_expense(expense)
+        except ValueError as exc:
+            raise ValidationError(str(exc))
         record_audit(user=self.request.user, instance=expense, action='create', after=snapshot(expense))
 
+    @transaction.atomic
     def perform_update(self, serializer):
+        from rest_framework.exceptions import ValidationError
+
         before = snapshot(serializer.instance)
+        expense = serializer.instance
+        unpost_expense(expense)
         expense = serializer.save()
+        try:
+            post_expense(expense)
+        except ValueError as exc:
+            raise ValidationError(str(exc))
         record_audit(user=self.request.user, instance=expense, action='update', before=before, after=snapshot(expense))
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         before = snapshot(instance)
         record_audit(user=self.request.user, instance=instance, action='delete', before=before)
+        unpost_expense(instance)
         instance.delete()
 
     def get_queryset(self):
+        business = resolve_business(self.request)
         qs = Expense.objects.select_related('category').all()
+        if business is not None:
+            qs = qs.filter(business=business)
+        else:
+            qs = qs.filter(legacy_scope_q(self.request.user))
         cat = self.request.query_params.get('category', '')
         date_from = self.request.query_params.get('date_from', '')
         date_to = self.request.query_params.get('date_to', '')
+        method = self.request.query_params.get('payment_method', '')
         if cat:
             qs = qs.filter(category_id=cat)
         if date_from:
             qs = qs.filter(date__gte=date_from)
         if date_to:
             qs = qs.filter(date__lte=date_to)
+        if method:
+            qs = qs.filter(payment_method=method)
         return qs
 
     def check_permissions(self, request):
@@ -94,7 +140,7 @@ class ExpenseViewSet(viewsets.ModelViewSet):
         """Monthly expense summary"""
         date_from = request.query_params.get('date_from', '')
         date_to = request.query_params.get('date_to', '')
-        qs = Expense.objects.all()
+        qs = self.get_queryset()
         if date_from:
             qs = qs.filter(date__gte=date_from)
         if date_to:

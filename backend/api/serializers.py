@@ -822,20 +822,43 @@ class BusinessProfileSerializer(serializers.ModelSerializer):
 class ExpenseCategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = ExpenseCategory
-        fields = ['id', 'name', 'icon', 'color']
+        fields = ['id', 'business', 'name', 'icon', 'color', 'account_code']
+        read_only_fields = ['business']
 
 
 class ExpenseSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True, default='')
     category_icon = serializers.CharField(source='category.icon', read_only=True, default='📁')
+    payment_method_display = serializers.CharField(
+        source='get_payment_method_display', read_only=True,
+    )
+
+    def validate(self, attrs):
+        # A category from another business must never be attached:
+        # its account mapping belongs to that business's books.
+        category = attrs.get('category') or (
+            self.instance.category if self.instance else None
+        )
+        if category is not None and category.business_id is not None:
+            from .business_context import resolve_business
+
+            request = self.context.get('request')
+            business = resolve_business(request) if request else None
+            if business is None or category.business_id != business.id:
+                raise serializers.ValidationError(
+                    {'category': 'این دسته متعلق به کسب‌وکار دیگری است.'}
+                )
+        return attrs
 
     class Meta:
         model = Expense
         fields = [
-            'id', 'category', 'category_name', 'category_icon',
-            'title', 'amount', 'date', 'description', 'created_at'
+            'id', 'business', 'category', 'category_name', 'category_icon',
+            'title', 'amount', 'date', 'payee', 'payment_method',
+            'payment_method_display', 'reference', 'description',
+            'journal_entry', 'created_at'
         ]
-        read_only_fields = ['created_at']
+        read_only_fields = ['business', 'journal_entry', 'created_at']
 
 
 class StaffSerializer(serializers.ModelSerializer):

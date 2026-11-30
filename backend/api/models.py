@@ -664,10 +664,25 @@ class SocialNetwork(models.Model):
 
 
 class ExpenseCategory(models.Model):
-    """Categories for expenses (rent, salary, utilities, etc.)"""
+    """Categories for expenses (rent, salary, utilities, etc.).
+
+    ERP: categories belong to a business (legacy global rows have
+    business NULL and stay shared) and carry the general-ledger
+    account the expense posts to, so recording an expense moves the
+    books automatically.
+    """
+    business = models.ForeignKey(
+        'Business', on_delete=models.CASCADE, null=True, blank=True,
+        related_name='expense_categories', verbose_name='کسب‌وکار',
+    )
     name = models.CharField(max_length=100, verbose_name='نام دسته')
     icon = models.CharField(max_length=10, default='📁', verbose_name='آیکون')
     color = models.CharField(max_length=20, default='#6366f1', verbose_name='رنگ')
+    account_code = models.CharField(
+        max_length=10, blank=True, default='',
+        verbose_name='کد حساب هزینه',
+        help_text='کد حساب دفتر کل (مثلاً 5202 اجاره)؛ خالی یعنی 5206',
+    )
 
     class Meta:
         ordering = ['name']
@@ -679,12 +694,40 @@ class ExpenseCategory(models.Model):
 
 
 class Expense(models.Model):
-    """Track business expenses for profit/loss calculation"""
+    """Track business expenses for profit/loss calculation.
+
+    ERP rebuild: an expense belongs to a business, names who was
+    paid and how, and posts a journal automatically (debit the
+    category's expense account, credit cash/bank/other-payables by
+    payment method) so the general ledger, trial balance and P&L
+    reflect it without a separate accounting entry.
+    """
+    PAYMENT_METHODS = [
+        ('cash', 'نقدی (صندوق)'),
+        ('bank', 'بانک / کارت'),
+        ('cheque', 'چک'),
+        ('credit', 'نسیه (پرداختنی)'),
+    ]
+
+    business = models.ForeignKey(
+        'Business', on_delete=models.CASCADE, null=True, blank=True,
+        related_name='expenses', verbose_name='کسب‌وکار',
+    )
     category = models.ForeignKey(ExpenseCategory, on_delete=models.SET_NULL, null=True, blank=True, verbose_name='دسته')
     title = models.CharField(max_length=255, verbose_name='عنوان')
     amount = models.DecimalField(max_digits=15, decimal_places=0, validators=[MinValueValidator(1)], verbose_name='مبلغ')
     date = models.DateField(default=timezone.localdate, verbose_name='تاریخ')
+    payee = models.CharField(max_length=255, blank=True, verbose_name='دریافت‌کننده وجه')
+    payment_method = models.CharField(
+        max_length=10, choices=PAYMENT_METHODS, default='bank',
+        verbose_name='روش پرداخت',
+    )
+    reference = models.CharField(max_length=100, blank=True, verbose_name='شماره سند / رسید')
     description = models.TextField(blank=True, verbose_name='توضیحات')
+    journal_entry = models.ForeignKey(
+        'JournalEntry', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='expenses', verbose_name='سند حسابداری',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

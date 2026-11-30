@@ -17,6 +17,8 @@ type ExpenseCategory = {
   name: string;
   icon?: string;
   color?: string;
+  account_code?: string;
+  business?: number | null;
 };
 
 type ExpenseRow = {
@@ -28,6 +30,11 @@ type ExpenseRow = {
   category_name?: string | null;
   amount: number;
   date: string;
+  payee?: string;
+  payment_method?: string;
+  payment_method_display?: string;
+  reference?: string;
+  journal_entry?: number | null;
 };
 
 type ExpenseForm = {
@@ -36,8 +43,28 @@ type ExpenseForm = {
   title: string;
   amount: number;
   date: string;
+  payee: string;
+  payment_method: string;
+  reference: string;
   description: string;
 };
+
+const PAYMENT_METHODS = [
+  { value: "bank", label: "بانک / کارت" },
+  { value: "cash", label: "نقدی (صندوق)" },
+  { value: "cheque", label: "چک" },
+  { value: "credit", label: "نسیه (پرداختنی)" },
+];
+
+// Expense accounts of the standard chart (52xx) a category can map to.
+const EXPENSE_ACCOUNTS = [
+  { code: "5201", label: "۵۲۰۱ — هزینه حقوق و دستمزد" },
+  { code: "5202", label: "۵۲۰۲ — هزینه اجاره" },
+  { code: "5203", label: "۵۲۰۳ — هزینه آب، برق و گاز" },
+  { code: "5204", label: "۵۲۰۴ — هزینه تبلیغات" },
+  { code: "5205", label: "۵۲۰۵ — هزینه استهلاک" },
+  { code: "5206", label: "۵۲۰۶ — سایر هزینه‌های عملیاتی" },
+];
 
 type CategorySummary = {
   category__icon?: string;
@@ -50,15 +77,6 @@ type ExpenseSummary = {
   total: number;
   by_category: CategorySummary[];
 };
-
-const DEFAULT_CATEGORIES = [
-  { name: "اجاره", icon: "🏠", color: "#ef4444" },
-  { name: "حقوق پرسنل", icon: "👷", color: "#f59e0b" },
-  { name: "قبوض", icon: "💡", color: "#10b981" },
-  { name: "اقلام مصرفی", icon: "🔧", color: "#6366f1" },
-  { name: "حمل و نقل", icon: "🚚", color: "#8b5cf6" },
-  { name: "سایر", icon: "📦", color: "#64748b" },
-];
 
 // ── Expense Modal ──
 type ExpenseModalProps = {
@@ -77,13 +95,28 @@ const ExpenseModal = ({
   saving,
 }: ExpenseModalProps) => {
   const [form, setForm] = useState<ExpenseForm>(
-    (initial as ExpenseForm | null) || {
-      category: "",
-      title: "",
-      amount: 0,
-      date: new Date().toISOString().slice(0, 10),
-      description: "",
-    },
+    initial
+      ? {
+          id: initial.id,
+          category: initial.category ?? "",
+          title: initial.title,
+          amount: initial.amount,
+          date: initial.date,
+          payee: initial.payee ?? "",
+          payment_method: initial.payment_method ?? "bank",
+          reference: initial.reference ?? "",
+          description: initial.description ?? "",
+        }
+      : {
+          category: "",
+          title: "",
+          amount: 0,
+          date: new Date().toISOString().slice(0, 10),
+          payee: "",
+          payment_method: "bank",
+          reference: "",
+          description: "",
+        },
   );
   const set = (k: keyof ExpenseForm, v: string | number | null) =>
     setForm((f) => ({ ...f, [k]: v }));
@@ -148,6 +181,53 @@ const ExpenseModal = ({
               ))}
             </select>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-slate-400 mb-1 block">
+                دریافت‌کننده وجه
+              </label>
+              <input
+                className={inp}
+                value={form.payee}
+                onChange={(e) =>
+                  set("payee", toPersianKeyboard(e.target.value))
+                }
+                placeholder="مثلاً: موجر، شرکت برق…"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 mb-1 block">
+                روش پرداخت
+              </label>
+              <select
+                className={inp}
+                value={form.payment_method}
+                onChange={(e) => set("payment_method", e.target.value)}
+              >
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="text-xs text-slate-400 mb-1 block">
+              شماره سند / رسید
+            </label>
+            <input
+              className={inp}
+              value={form.reference}
+              onChange={(e) => set("reference", e.target.value)}
+              placeholder="شماره فاکتور، رسید بانکی یا چک"
+            />
+          </div>
+          <p className="text-[11px] text-slate-500 leading-5">
+            با ثبت هزینه، سند حسابداری آن به‌صورت خودکار در دفتر کل ثبت می‌شود:
+            بدهکار حساب هزینهٔ دسته و بستانکار صندوق/بانک/پرداختنی بر اساس روش
+            پرداخت.
+          </p>
           <div>
             <label className="text-xs text-slate-400 mb-1 block">توضیحات</label>
             <textarea
@@ -212,14 +292,31 @@ const Expenses = () => {
   }, []);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ExpenseRow | null>(null);
+  const [filters, setFilters] = useState({
+    category: "",
+    payment_method: "",
+    date_from: "",
+    date_to: "",
+  });
+  const [catForm, setCatForm] = useState<{
+    name: string;
+    icon: string;
+    account_code: string;
+  } | null>(null);
 
   const load = async () => {
     setLoading(true);
     try {
+      const params: Record<string, string> = {};
+      if (filters.category) params.category = filters.category;
+      if (filters.payment_method)
+        params.payment_method = filters.payment_method;
+      if (filters.date_from) params.date_from = filters.date_from;
+      if (filters.date_to) params.date_to = filters.date_to;
       const [expRes, catRes, sumRes] = await Promise.all([
-        expensesAPI.list(),
+        expensesAPI.list(params),
         expenseCategoriesAPI.list(),
-        expensesAPI.summary(),
+        expensesAPI.summary(params),
       ]);
       setExpenses(expRes.data.results || expRes.data);
       setCategories(catRes.data.results || catRes.data);
@@ -231,17 +328,24 @@ const Expenses = () => {
   useEffect(() => {
     load();
     window.addEventListener("mohaseb:data-changed", load);
-    // Seed default categories if empty
-    expenseCategoriesAPI.list().then(({ data }) => {
-      const list = data.results || data;
-      if (list.length === 0) {
-        Promise.all(
-          DEFAULT_CATEGORIES.map((c) => expenseCategoriesAPI.create(c)),
-        ).then(() => load());
-      }
-    });
     return () => window.removeEventListener("mohaseb:data-changed", load);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters]);
+
+  const createCategory = async () => {
+    if (!catForm?.name.trim()) return;
+    try {
+      await expenseCategoriesAPI.create({
+        name: catForm.name.trim(),
+        icon: catForm.icon || "📁",
+        account_code: catForm.account_code,
+      });
+      setCatForm(null);
+      load();
+    } catch (e) {
+      alert("خطا در ساخت دسته‌بندی");
+    }
+  };
 
   const handleSave = async (form: ExpenseForm) => {
     setSaving(true);
@@ -275,7 +379,8 @@ const Expenses = () => {
         <div>
           <h2 className="text-2xl font-bold text-white">💰 مدیریت هزینه‌ها</h2>
           <p className="text-slate-400 text-sm mt-1">
-            ثبت و پیگیری هزینه‌های کسب‌وکار
+            ثبت و پیگیری هزینه‌های کسب‌وکار — هر هزینه به‌صورت خودکار در دفتر کل
+            و حسابداری هم ثبت می‌شود
           </p>
         </div>
         <Button variant="primary" onClick={() => setModal("add")}>
@@ -303,6 +408,99 @@ const Expenses = () => {
           icon="🗂️"
           color="purple"
         />
+      </div>
+
+      {/* Filters + category manager */}
+      <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-4 space-y-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <select
+            className={inp}
+            value={filters.category}
+            onChange={(e) =>
+              setFilters({ ...filters, category: e.target.value })
+            }
+          >
+            <option value="">همهٔ دسته‌ها</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.icon} {c.name}
+                {c.account_code ? ` (حساب ${c.account_code})` : ""}
+              </option>
+            ))}
+          </select>
+          <select
+            className={inp}
+            value={filters.payment_method}
+            onChange={(e) =>
+              setFilters({ ...filters, payment_method: e.target.value })
+            }
+          >
+            <option value="">همهٔ روش‌های پرداخت</option>
+            {PAYMENT_METHODS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+          <JalaliDatePicker
+            value={filters.date_from}
+            onChange={(v) => setFilters({ ...filters, date_from: v })}
+          />
+          <JalaliDatePicker
+            value={filters.date_to}
+            onChange={(v) => setFilters({ ...filters, date_to: v })}
+          />
+        </div>
+        {catForm ? (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+            <input
+              className={inp}
+              placeholder="نام دستهٔ جدید *"
+              value={catForm.name}
+              onChange={(e) =>
+                setCatForm({
+                  ...catForm,
+                  name: toPersianKeyboard(e.target.value),
+                })
+              }
+            />
+            <input
+              className={inp}
+              placeholder="آیکون (مثل 🧾)"
+              value={catForm.icon}
+              onChange={(e) => setCatForm({ ...catForm, icon: e.target.value })}
+            />
+            <select
+              className={inp}
+              value={catForm.account_code}
+              onChange={(e) =>
+                setCatForm({ ...catForm, account_code: e.target.value })
+              }
+            >
+              <option value="">حساب هزینه — پیش‌فرض ۵۲۰۶</option>
+              {EXPENSE_ACCOUNTS.map((a) => (
+                <option key={a.code} value={a.code}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+            <div className="flex gap-2">
+              <Button variant="primary" onClick={createCategory}>
+                ساخت دسته
+              </Button>
+              <Button onClick={() => setCatForm(null)}>انصراف</Button>
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() =>
+              setCatForm({ name: "", icon: "📁", account_code: "5206" })
+            }
+            className="text-xs text-blue-300 hover:text-blue-200 transition-colors"
+          >
+            + دسته‌بندی جدید با حساب هزینهٔ مشخص
+          </button>
+        )}
       </div>
 
       {/* Category Breakdown */}
@@ -353,7 +551,16 @@ const Expenses = () => {
                   <th className="text-right py-3.5 px-4 font-medium">عنوان</th>
                   <th className="text-right py-3.5 px-4 font-medium">دسته</th>
                   <th className="text-right py-3.5 px-4 font-medium">مبلغ</th>
+                  <th className="text-right py-3.5 px-4 font-medium">
+                    دریافت‌کننده
+                  </th>
+                  <th className="text-right py-3.5 px-4 font-medium">
+                    روش پرداخت
+                  </th>
                   <th className="text-right py-3.5 px-4 font-medium">تاریخ</th>
+                  <th className="text-right py-3.5 px-4 font-medium">
+                    سند حسابداری
+                  </th>
                   <th className="text-right py-3.5 px-4 font-medium">عملیات</th>
                 </tr>
               </thead>
@@ -379,8 +586,28 @@ const Expenses = () => {
                     <td className="py-3.5 px-4 text-red-400 font-semibold">
                       {formatMoney(exp.amount)}
                     </td>
+                    <td className="py-3.5 px-4 text-slate-300">
+                      {exp.payee || "—"}
+                      {exp.reference && (
+                        <span className="block text-[11px] text-slate-500 mt-0.5">
+                          سند: {exp.reference}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-300">
+                      {exp.payment_method_display || "—"}
+                    </td>
                     <td className="py-3.5 px-4 text-slate-400">
                       {toJalali(exp.date)}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      {exp.journal_entry ? (
+                        <span className="text-[11px] px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-300">
+                          ثبت در دفتر کل ✓
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-500">—</span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
