@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 from ..models import (
     Customer, Service, Invoice, InvoiceEditRequest, InvoicePayment, AuditLog, Document,
-    BusinessProfile, ExpenseCategory, Expense, Staff, VehicleType, BackupConfig,
+    BusinessMembership, BusinessProfile, ExpenseCategory, Expense, Staff, VehicleType, BackupConfig,
     Cheque, InvoiceSettings, ChatMessage, ChatNotification, ChatPresence,
     WelcomeSettings, UserWelcomeMessage, WelcomeMessageShown, SocialNetwork
 )
@@ -52,6 +52,7 @@ class DashboardViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['get'])
     def reminders(self, request):
         """Due-date digest: overdue + due-soon invoices and cheques (stage 4)."""
+        from ..business_context import resolve_business
         from ..services.reminders import build_reminders
 
         try:
@@ -61,7 +62,11 @@ class DashboardViewSet(viewsets.ViewSet):
         modules = effective_modules(request.user)
         if 'reports' not in modules:
             return Response({'today': timezone.localdate().isoformat(), 'within_days': within_days, 'totals': {}})
-        digest = build_reminders(within_days=within_days)
+        digest = build_reminders(
+            within_days=within_days,
+            business=resolve_business(request),
+            user=request.user,
+        )
         allowed_sections = set()
         if 'invoices' in modules:
             allowed_sections.update(('overdue_invoices', 'due_soon_invoices'))
@@ -84,18 +89,43 @@ class DashboardViewSet(viewsets.ViewSet):
         # their commission; selling trades count the sale itself.
         # Without a business context the historical commission-based,
         # whole-database behaviour is kept.
-        from ..business_context import resolve_business
+        from ..business_context import legacy_scope_q, resolve_business
         from ..business_templates import template_income_basis
 
         business = resolve_business(request)
         income_basis = (
             template_income_basis(business.template_key) if business else 'commission'
         )
+        # Every figure on the dashboard obeys the same isolation as
+        # the lists: the selected business, or — without a selection —
+        # the caller's own businesses plus unscoped records (a
+        # superuser's legacy scope is everything, keeping the global
+        # admin overview). Cheques carry no business column, so they
+        # scope through their customer.
         invoices = Invoice.objects.all()
         customers = Customer.objects.all()
+        expenses = Expense.objects.all()
         if business is not None:
             invoices = invoices.filter(business=business)
             customers = customers.filter(business=business)
+            expenses = expenses.filter(business=business)
+            cheque_scope = Q(customer__business=business)
+            item_scope = Q(invoice__business=business)
+        else:
+            scope = legacy_scope_q(request.user)
+            invoices = invoices.filter(scope)
+            customers = customers.filter(scope)
+            expenses = expenses.filter(scope)
+            cheque_scope = Q(customer__business__isnull=True) | Q(
+                customer__business_id__in=BusinessMembership.objects.filter(
+                    user=request.user,
+                ).values('business_id'),
+            ) if not request.user.is_superuser else Q()
+            item_scope = Q(invoice__business__isnull=True) | Q(
+                invoice__business_id__in=BusinessMembership.objects.filter(
+                    user=request.user,
+                ).values('business_id'),
+            ) if not request.user.is_superuser else Q()
 
         total_customers = customers.count()
         total_invoices = invoices.count()
@@ -126,7 +156,7 @@ class DashboardViewSet(viewsets.ViewSet):
                 })
 
         # Total expenses
-        total_expenses = Expense.objects.aggregate(t=Sum('amount'))['t'] or 0
+        total_expenses = expenses.aggregate(t=Sum('amount'))['t'] or 0
 
         # Monthly revenue (last 6 months) — JALALI months: in this app a
         # month is a Shamsi month (e.g. آبان runs Oct 23 – Nov 21), so the
@@ -156,7 +186,7 @@ class DashboardViewSet(viewsets.ViewSet):
                     if month_start <= inv.date < month_end
                 )
 
-            expense = Expense.objects.filter(
+            expense = expenses.filter(
                 date__gte=start_date,
                 date__lt=next_start_date
             ).aggregate(total=Sum('amount'))['total'] or 0
@@ -171,9 +201,7 @@ class DashboardViewSet(viewsets.ViewSet):
 
         # Top services
         from ..models import InvoiceItem
-        items = InvoiceItem.objects.all()
-        if business is not None:
-            items = items.filter(invoice__business=business)
+        items = InvoiceItem.objects.filter(item_scope)
         top_services = list(
             items.values('service_title_snapshot')
             .annotate(count=Count('id'), total=Sum('main_price'))
@@ -204,6 +232,7 @@ class DashboardViewSet(viewsets.ViewSet):
 
         # Cheque stats
         upcoming_cheques = Cheque.objects.filter(
+            cheque_scope,
             status='pending',
             due_date__gte=today,
             due_date__lte=today + timedelta(days=10)

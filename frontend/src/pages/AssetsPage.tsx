@@ -4,6 +4,7 @@ import {
   type DepreciationRun,
   type FixedAsset,
 } from "../services/api";
+import MoneyInput from "../components/MoneyInput";
 import { useBusiness } from "../lib/business";
 import JalaliDatePicker from "../components/JalaliDatePicker";
 import { toJalali } from "../utils/persian";
@@ -233,26 +234,17 @@ export default function AssetsPage() {
               onChange={(v) => setForm({ ...form, purchase_date: v })}
             />
           </div>
-          <input
-            className={inp}
+          <MoneyInput
+            value={Number(form.cost) || 0}
+            onChange={(v) => setForm({ ...form, cost: v ? String(v) : "" })}
             placeholder="بهای تمام‌شده"
-            inputMode="numeric"
-            value={form.cost}
-            onChange={(e) =>
-              setForm({ ...form, cost: e.target.value.replace(/[^0-9]/g, "") })
-            }
           />
-          <input
-            className={inp}
-            placeholder="ارزش اسقاط"
-            inputMode="numeric"
-            value={form.salvage_value}
-            onChange={(e) =>
-              setForm({
-                ...form,
-                salvage_value: e.target.value.replace(/[^0-9]/g, ""),
-              })
+          <MoneyInput
+            value={Number(form.salvage_value) || 0}
+            onChange={(v) =>
+              setForm({ ...form, salvage_value: v ? String(v) : "" })
             }
+            placeholder="ارزش اسقاط"
           />
           <input
             className={inp}

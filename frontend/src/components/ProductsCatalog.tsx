@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { formatMoney } from "../lib/money";
 import { inventoryAPI } from "../services/api";
-import type { CatalogProfile, Product, ProductCategory } from "../services/api";
+import type {
+  CatalogProfile,
+  Product,
+  ProductCategory,
+  Warehouse,
+} from "../services/api";
 import PriceInput from "./PriceInput";
 import { CategoryManager, flattenCategories } from "./CategoryManager";
 import { Button, ConfirmDialog, ErrorNotice, Modal, Spinner } from "./ui";
@@ -16,7 +21,9 @@ import { formatApiError } from "../utils/apiError";
  * product needs — code, barcode, name, unit, sale price — and stock
  * itself arrives through purchases and stock adjustments in
  * «انبار و خرید». Average cost and stock value are read-only facts
- * computed by the inventory engine.
+ * computed by the inventory engine. The one exception is creation:
+ * the form asks for the opening stock the shop already holds, which
+ * the API posts as an «in_opening» movement.
  */
 
 const fmt = (n: number | string | null | undefined) =>
@@ -52,6 +59,9 @@ type ProductForm = {
   reorder_point: number;
   category: number | null;
   is_active: boolean;
+  opening_stock: string;
+  opening_unit_cost: number;
+  opening_warehouse: number | "";
 };
 
 const ProductsCatalog = ({
@@ -75,8 +85,12 @@ const ProductsCatalog = ({
     reorder_point: 0,
     category: null,
     is_active: true,
+    opening_stock: "",
+    opening_unit_cost: 0,
+    opening_warehouse: "",
   });
   const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<number | null>(null);
   const [managerOpen, setManagerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -88,14 +102,16 @@ const ProductsCatalog = ({
 
   const reload = useCallback(async () => {
     try {
-      const [res, cats] = await Promise.all([
+      const [res, cats, whs] = await Promise.all([
         inventoryAPI.products(
           categoryFilter ? { category: categoryFilter } : undefined,
         ),
         inventoryAPI.categories().catch(() => null),
+        inventoryAPI.warehouses().catch(() => null),
       ]);
       setProducts(res.data);
       if (cats) setCategories(cats.data);
+      if (whs) setWarehouses(whs.data);
       setLoadError("");
     } catch (e) {
       setLoadError(formatApiError(e, "دریافت کالاها انجام نشد."));
@@ -120,6 +136,9 @@ const ProductsCatalog = ({
       reorder_point: 0,
       category: categoryFilter,
       is_active: true,
+      opening_stock: "",
+      opening_unit_cost: 0,
+      opening_warehouse: "",
     });
     setFormError("");
     setModalOpen(true);
@@ -138,6 +157,9 @@ const ProductsCatalog = ({
       reorder_point: Number(p.reorder_point) || 0,
       category: p.category ?? null,
       is_active: p.is_active,
+      opening_stock: "",
+      opening_unit_cost: 0,
+      opening_warehouse: "",
     });
     setFormError("");
     setModalOpen(true);
@@ -173,7 +195,21 @@ const ProductsCatalog = ({
       if (form.id) {
         await inventoryAPI.updateProduct(form.id, payload);
       } else {
-        await inventoryAPI.createProduct(payload);
+        const qty = Number(form.opening_stock);
+        await inventoryAPI.createProduct({
+          ...payload,
+          ...(qty > 0
+            ? {
+                opening_stock: qty,
+                ...(form.opening_unit_cost > 0
+                  ? { opening_unit_cost: form.opening_unit_cost }
+                  : {}),
+                ...(form.opening_warehouse !== ""
+                  ? { opening_warehouse: form.opening_warehouse }
+                  : {}),
+              }
+            : {}),
+        });
       }
       setModalOpen(false);
       await reload();
@@ -493,7 +529,7 @@ const ProductsCatalog = ({
               </div>
               <div className="space-y-1">
                 <label className="text-xs text-slate-400">
-                  نقطه سفارش (هشدار اتمام موجودی)
+                  حداقل موجودی (نقطهٔ سفارش)
                 </label>
                 <input
                   className={inp}
@@ -504,8 +540,70 @@ const ProductsCatalog = ({
                     set("reorder_point", Number(e.target.value) || 0)
                   }
                 />
+                <p className="text-[11px] text-slate-500">
+                  وقتی موجودی کالا به این تعداد یا کمتر برسد، هشدار «رو به
+                  اتمام» می‌بینی تا به‌موقع خرید کنی.
+                </p>
               </div>
             </div>
+            {!form.id && (
+              <div className="rounded-xl border border-slate-600/50 bg-slate-700/20 p-3 space-y-3">
+                <p className="text-xs font-medium text-slate-300">
+                  موجودی اولیهٔ انبار
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  اگر همین حالا از این کالا در انبار داری، تعدادش را اینجا وارد
+                  کن تا موجودی از همان مقدار شروع شود. خالی بماند یعنی موجودی
+                  صفر؛ بعداً هم از «گردش انبار» می‌توانی موجودی را اصلاح کنی.
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs text-slate-400">
+                      تعداد موجودی اولیه ({form.unit || "عدد"})
+                    </label>
+                    <input
+                      className={inp}
+                      type="number"
+                      min={0}
+                      value={form.opening_stock}
+                      onChange={(e) => set("opening_stock", e.target.value)}
+                      placeholder="۰"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs text-slate-400">انبار</label>
+                    <select
+                      className={inp}
+                      value={form.opening_warehouse}
+                      onChange={(e) =>
+                        set(
+                          "opening_warehouse",
+                          e.target.value ? Number(e.target.value) : "",
+                        )
+                      }
+                    >
+                      <option value="">انبار اصلی (پیش‌فرض)</option>
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {Number(form.opening_stock) > 0 && (
+                  <div className="space-y-1">
+                    <label className="text-xs text-slate-400">
+                      بهای خرید هر واحد (برای محاسبهٔ سود و ارزش موجودی)
+                    </label>
+                    <PriceInput
+                      value={form.opening_unit_cost}
+                      onChange={(v) => set("opening_unit_cost", v)}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex items-center gap-3 pt-1">
               <button
                 type="button"
@@ -523,8 +621,9 @@ const ProductsCatalog = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-500">
-              موجودی و بهای میانگین از خریدها و گردش انبار محاسبه می‌شود و اینجا
-              فقط نمایش داده می‌شود.
+              {form.id
+                ? "موجودی فعلی و بهای میانگین از خریدها و گردش انبار محاسبه می‌شود و اینجا قابل ویرایش نیست؛ برای اصلاح موجودی از «گردش انبار» استفاده کن."
+                : "بهای میانگین خرید از روی فاکتورهای خرید و موجودی اولیه محاسبه می‌شود."}
             </p>
           </div>
           <div className="flex gap-3 justify-end p-5 border-t border-slate-700/50">

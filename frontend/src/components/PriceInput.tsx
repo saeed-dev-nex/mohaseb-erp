@@ -7,6 +7,7 @@ import {
   toDisplayAmount,
   useCurrency,
 } from "../lib/money";
+import { groupThousands, toLatinDigits } from "./MoneyInput";
 
 /**
  * PriceInput — ورود قیمت به هزار واحد پول
@@ -82,11 +83,13 @@ const PriceInput = ({
 
         <input
           ref={inputRef}
-          type="number"
-          min="0"
-          value={displayValue}
+          type="text"
+          inputMode="numeric"
+          value={
+            displayValue === "" ? "" : groupThousands(String(displayValue))
+          }
           onChange={(e) => {
-            const raw = e.target.value;
+            const raw = toLatinDigits(e.target.value).replace(/[^0-9]/g, "");
             if (raw === "" || raw === "0") {
               onChange(0);
             } else {

@@ -8,6 +8,7 @@ import {
   type PayrollPeriod,
   type Payslip,
 } from "../services/api";
+import MoneyInput from "../components/MoneyInput";
 import { useBusiness } from "../lib/business";
 import JalaliDatePicker from "../components/JalaliDatePicker";
 import { Button, EmptyState, Spinner } from "../components/ui";
@@ -677,53 +678,45 @@ export default function PayrollPage() {
                 setProfileForm({ ...profileForm, bank_iban: e.target.value })
               }
             />
-            <input
-              className={inp}
+            <MoneyInput
+              value={Number(profileForm.base_salary) || 0}
+              onChange={(v) =>
+                setProfileForm({
+                  ...profileForm,
+                  base_salary: v ? String(v) : "",
+                })
+              }
               placeholder="حقوق پایه ماهانه"
-              inputMode="numeric"
-              value={profileForm.base_salary}
-              onChange={(e) =>
+            />
+            <MoneyInput
+              value={Number(profileForm.housing_allowance) || 0}
+              onChange={(v) =>
                 setProfileForm({
                   ...profileForm,
-                  base_salary: e.target.value.replace(/[^0-9]/g, ""),
+                  housing_allowance: v ? String(v) : "",
                 })
               }
-            />
-            <input
-              className={inp}
               placeholder="حق مسکن"
-              inputMode="numeric"
-              value={profileForm.housing_allowance}
-              onChange={(e) =>
+            />
+            <MoneyInput
+              value={Number(profileForm.food_allowance) || 0}
+              onChange={(v) =>
                 setProfileForm({
                   ...profileForm,
-                  housing_allowance: e.target.value.replace(/[^0-9]/g, ""),
+                  food_allowance: v ? String(v) : "",
                 })
               }
-            />
-            <input
-              className={inp}
               placeholder="بن کارگری"
-              inputMode="numeric"
-              value={profileForm.food_allowance}
-              onChange={(e) =>
-                setProfileForm({
-                  ...profileForm,
-                  food_allowance: e.target.value.replace(/[^0-9]/g, ""),
-                })
-              }
             />
-            <input
-              className={inp}
-              placeholder="حق اولاد هر فرزند"
-              inputMode="numeric"
-              value={profileForm.child_allowance_each}
-              onChange={(e) =>
+            <MoneyInput
+              value={Number(profileForm.child_allowance_each) || 0}
+              onChange={(v) =>
                 setProfileForm({
                   ...profileForm,
-                  child_allowance_each: e.target.value.replace(/[^0-9]/g, ""),
+                  child_allowance_each: v ? String(v) : "",
                 })
               }
+              placeholder="حق اولاد هر فرزند"
             />
             <input
               className={inp}
@@ -1020,29 +1013,25 @@ export default function PayrollPage() {
                 setLoanForm({ ...loanForm, title: e.target.value })
               }
             />
-            <input
-              className={inp}
+            <MoneyInput
+              value={Number(loanForm.total_amount) || 0}
+              onChange={(v) =>
+                setLoanForm({
+                  ...loanForm,
+                  total_amount: v ? String(v) : "",
+                })
+              }
               placeholder="مبلغ کل"
-              inputMode="numeric"
-              value={loanForm.total_amount}
-              onChange={(e) =>
-                setLoanForm({
-                  ...loanForm,
-                  total_amount: e.target.value.replace(/[^0-9]/g, ""),
-                })
-              }
             />
-            <input
-              className={inp}
-              placeholder="مبلغ هر قسط"
-              inputMode="numeric"
-              value={loanForm.installment_amount}
-              onChange={(e) =>
+            <MoneyInput
+              value={Number(loanForm.installment_amount) || 0}
+              onChange={(v) =>
                 setLoanForm({
                   ...loanForm,
-                  installment_amount: e.target.value.replace(/[^0-9]/g, ""),
+                  installment_amount: v ? String(v) : "",
                 })
               }
+              placeholder="مبلغ هر قسط"
             />
             <input
               className={inp}
@@ -1294,19 +1283,15 @@ export default function PayrollPage() {
                             />
                           </td>
                           <td className="py-2 px-2">
-                            <input
-                              className="w-28 bg-slate-700/50 border border-slate-600/50 rounded-lg px-2 py-1 text-white disabled:opacity-50"
-                              type="number"
-                              min={0}
+                            <MoneyInput
+                              compact
+                              commitOnBlur
                               disabled={!editable}
-                              defaultValue={Number(slip.other_deductions)}
-                              onBlur={(e) =>
-                                patchSlip(
-                                  slip,
-                                  "other_deductions",
-                                  e.target.value,
-                                )
+                              value={Number(slip.other_deductions)}
+                              onChange={(v) =>
+                                patchSlip(slip, "other_deductions", String(v))
                               }
+                              className="w-28 bg-slate-700/50 border border-slate-600/50 rounded-lg px-2 py-1 text-white text-left disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
                             />
                           </td>
                           <td className="py-2 px-2">

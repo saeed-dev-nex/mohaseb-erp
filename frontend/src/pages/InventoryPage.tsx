@@ -11,6 +11,7 @@ import {
   type StockTransfer,
   type Warehouse,
 } from "../services/api";
+import MoneyInput from "../components/MoneyInput";
 import { flattenCategories } from "../components/CategoryManager";
 import { useBusiness } from "../lib/business";
 import JalaliDatePicker from "../components/JalaliDatePicker";
@@ -74,6 +75,9 @@ export default function InventoryPage() {
     secondary_unit: "",
     secondary_factor: "",
     shelf_location: "",
+    opening_stock: "",
+    opening_unit_cost: "",
+    opening_warehouse: "",
   });
   const [purchaseForm, setPurchaseForm] = useState<{
     id?: number;
@@ -189,6 +193,17 @@ export default function InventoryPage() {
         secondary_unit: newProduct.secondary_unit,
         secondary_factor: Number(newProduct.secondary_factor) || 1,
         shelf_location: newProduct.shelf_location,
+        ...(Number(newProduct.opening_stock) > 0
+          ? {
+              opening_stock: Number(newProduct.opening_stock),
+              ...(Number(newProduct.opening_unit_cost) > 0
+                ? { opening_unit_cost: Number(newProduct.opening_unit_cost) }
+                : {}),
+              ...(newProduct.opening_warehouse
+                ? { opening_warehouse: Number(newProduct.opening_warehouse) }
+                : {}),
+            }
+          : {}),
       });
       setNewProduct({
         code: "",
@@ -204,6 +219,9 @@ export default function InventoryPage() {
         secondary_unit: "",
         secondary_factor: "",
         shelf_location: "",
+        opening_stock: "",
+        opening_unit_cost: "",
+        opening_warehouse: "",
       });
       setMessage("کالا ساخته شد.");
       load();
@@ -768,17 +786,15 @@ export default function InventoryPage() {
                 setNewProduct({ ...newProduct, unit: e.target.value })
               }
             />
-            <input
-              className={inp}
-              placeholder="قیمت فروش"
-              inputMode="numeric"
-              value={newProduct.sale_price}
-              onChange={(e) =>
+            <MoneyInput
+              value={Number(newProduct.sale_price) || 0}
+              onChange={(v) =>
                 setNewProduct({
                   ...newProduct,
-                  sale_price: e.target.value.replace(/[^0-9]/g, ""),
+                  sale_price: v ? String(v) : "",
                 })
               }
+              placeholder="قیمت فروش"
             />
             <div className="flex gap-1">
               <input
@@ -842,43 +858,126 @@ export default function InventoryPage() {
               + ساخت دسته (زیرمجموعهٔ دستهٔ انتخابی)
             </button>
           </div>
+          <div className="rounded-xl border border-slate-600/50 bg-slate-700/20 p-3 space-y-2">
+            <p className="text-xs font-medium text-slate-300">
+              موجودی اولیهٔ انبار
+            </p>
+            <p className="text-[11px] text-slate-500">
+              اگر همین حالا از این کالا در انبار داری، تعداد و بهای خریدش را
+              اینجا وارد کن تا موجودی از همان مقدار شروع شود. خالی بماند یعنی
+              موجودی صفر.
+            </p>
+            <div className="grid sm:grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <label className="text-[11px] text-slate-400">
+                  تعداد موجودی اولیه
+                </label>
+                <input
+                  className={inp}
+                  placeholder="۰"
+                  inputMode="numeric"
+                  value={newProduct.opening_stock}
+                  onChange={(e) =>
+                    setNewProduct({
+                      ...newProduct,
+                      opening_stock: e.target.value.replace(/[^0-9.]/g, ""),
+                    })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] text-slate-400">
+                  بهای خرید هر واحد (تومان)
+                </label>
+                <MoneyInput
+                  value={Number(newProduct.opening_unit_cost) || 0}
+                  onChange={(v) =>
+                    setNewProduct({
+                      ...newProduct,
+                      opening_unit_cost: v ? String(v) : "",
+                    })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] text-slate-400">انبار</label>
+                <select
+                  className={inp}
+                  value={newProduct.opening_warehouse}
+                  onChange={(e) =>
+                    setNewProduct({
+                      ...newProduct,
+                      opening_warehouse: e.target.value,
+                    })
+                  }
+                >
+                  <option value="">انبار اصلی (پیش‌فرض)</option>
+                  {warehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
           <div className="grid sm:grid-cols-5 gap-2 items-end">
-            <input
-              className={inp}
-              placeholder="حداقل موجودی"
-              inputMode="numeric"
-              value={newProduct.min_stock}
-              onChange={(e) =>
-                setNewProduct({
-                  ...newProduct,
-                  min_stock: e.target.value.replace(/[^0-9.]/g, ""),
-                })
-              }
-            />
-            <input
-              className={inp}
-              placeholder="نقطه سفارش"
-              inputMode="numeric"
-              value={newProduct.reorder_point}
-              onChange={(e) =>
-                setNewProduct({
-                  ...newProduct,
-                  reorder_point: e.target.value.replace(/[^0-9.]/g, ""),
-                })
-              }
-            />
-            <input
-              className={inp}
-              placeholder="حداکثر موجودی"
-              inputMode="numeric"
-              value={newProduct.max_stock}
-              onChange={(e) =>
-                setNewProduct({
-                  ...newProduct,
-                  max_stock: e.target.value.replace(/[^0-9.]/g, ""),
-                })
-              }
-            />
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-400">حداقل موجودی</label>
+              <input
+                className={inp}
+                placeholder="۰"
+                inputMode="numeric"
+                value={newProduct.min_stock}
+                onChange={(e) =>
+                  setNewProduct({
+                    ...newProduct,
+                    min_stock: e.target.value.replace(/[^0-9.]/g, ""),
+                  })
+                }
+              />
+              <p className="text-[10px] text-slate-500">
+                کف موجودی‌ای که می‌خواهی همیشه در انبار باشد.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-400">نقطهٔ سفارش</label>
+              <input
+                className={inp}
+                placeholder="۰"
+                inputMode="numeric"
+                value={newProduct.reorder_point}
+                onChange={(e) =>
+                  setNewProduct({
+                    ...newProduct,
+                    reorder_point: e.target.value.replace(/[^0-9.]/g, ""),
+                  })
+                }
+              />
+              <p className="text-[10px] text-slate-500">
+                موجودی به این تعداد یا کمتر برسد، هشدار خرید می‌گیری.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-400">
+                حداکثر موجودی
+              </label>
+              <input
+                className={inp}
+                placeholder="۰"
+                inputMode="numeric"
+                value={newProduct.max_stock}
+                onChange={(e) =>
+                  setNewProduct({
+                    ...newProduct,
+                    max_stock: e.target.value.replace(/[^0-9.]/g, ""),
+                  })
+                }
+              />
+              <p className="text-[10px] text-slate-500">
+                مقدار پیشنهادی خرید تا رسیدن موجودی به این سقف حساب می‌شود.
+              </p>
+            </div>
             <input
               className={inp}
               placeholder="واحد فرعی + ضریب (کارتن ×۱۲)"
@@ -1010,15 +1109,12 @@ export default function InventoryPage() {
                     هزینه‌های جانبی خرید (حمل، بیمه…) — روی بهای کالا سرشکن
                     می‌شود
                   </label>
-                  <input
-                    className={inp}
-                    placeholder="۰"
-                    inputMode="numeric"
-                    value={purchaseForm.extra_costs}
-                    onChange={(e) =>
+                  <MoneyInput
+                    value={Number(purchaseForm.extra_costs) || 0}
+                    onChange={(v) =>
                       setPurchaseForm({
                         ...purchaseForm,
-                        extra_costs: e.target.value.replace(/[^0-9]/g, ""),
+                        extra_costs: v ? String(v) : "",
                       })
                     }
                   />
@@ -1027,15 +1123,12 @@ export default function InventoryPage() {
                   <label className="block text-xs text-slate-400 mb-1">
                     مالیات بر ارزش افزودهٔ خرید
                   </label>
-                  <input
-                    className={inp}
-                    placeholder="۰"
-                    inputMode="numeric"
-                    value={purchaseForm.vat_amount}
-                    onChange={(e) =>
+                  <MoneyInput
+                    value={Number(purchaseForm.vat_amount) || 0}
+                    onChange={(v) =>
                       setPurchaseForm({
                         ...purchaseForm,
-                        vat_amount: e.target.value.replace(/[^0-9]/g, ""),
+                        vat_amount: v ? String(v) : "",
                       })
                     }
                   />
@@ -1081,20 +1174,20 @@ export default function InventoryPage() {
                           setPurchaseForm({ ...purchaseForm, lines });
                         }}
                       />
-                      <input
-                        className={`${inp} col-span-3`}
-                        placeholder="قیمت واحد خرید"
-                        inputMode="numeric"
-                        value={line.unit_price}
-                        onChange={(e) => {
-                          const lines = [...purchaseForm.lines];
-                          lines[idx] = {
-                            ...line,
-                            unit_price: e.target.value.replace(/[^0-9]/g, ""),
-                          };
-                          setPurchaseForm({ ...purchaseForm, lines });
-                        }}
-                      />
+                      <div className="col-span-3">
+                        <MoneyInput
+                          value={Number(line.unit_price) || 0}
+                          onChange={(v) => {
+                            const lines = [...purchaseForm.lines];
+                            lines[idx] = {
+                              ...line,
+                              unit_price: v ? String(v) : "",
+                            };
+                            setPurchaseForm({ ...purchaseForm, lines });
+                          }}
+                          placeholder="قیمت واحد خرید"
+                        />
+                      </div>
                       <button
                         type="button"
                         className="col-span-1 text-rose-300 text-sm"

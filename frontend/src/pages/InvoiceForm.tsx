@@ -26,6 +26,7 @@ import {
   type Product,
 } from "../services/api";
 import PriceInput from "../components/PriceInput";
+import MoneyInput from "../components/MoneyInput";
 import JalaliDatePicker from "../components/JalaliDatePicker";
 import SearchableSelect from "../components/SearchableSelect";
 import { toPersianKeyboard } from "../utils/persian";
@@ -594,6 +595,14 @@ const InvoiceForm = () => {
   const showQuoted = invoiceProfile
     ? Boolean(invoiceProfile.quoted_amount)
     : true;
+  // The item list follows the trade's catalog: shop trades sell
+  // products, service trades sell services. Showing the services
+  // picker to a supermarket (or the product list to a salon) was a
+  // standing complaint — each business sees only its own kind.
+  // Without a business context both stay (legacy installs).
+  const catalogKind = currentBusiness?.catalog_profile?.kind;
+  const showServiceItems = catalogKind ? catalogKind === "service" : true;
+  const showProductItems = catalogKind ? catalogKind === "product" : true;
   useEffect(() => {
     if (!currentBusiness) {
       setProducts([]);
@@ -1625,69 +1634,73 @@ const InvoiceForm = () => {
         )}
 
         {/* Items */}
-        <Section title={`ردیف‌های فاکتور (${items.length})`} icon="🧾">
-          {packages.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 mb-4">
-              <span className="text-xs text-slate-400">📦 پکیج‌های آماده:</span>
-              {packages.map((pkg) => (
-                <button
-                  key={pkg.id}
-                  type="button"
-                  onClick={() => handleApplyPackage(pkg)}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-violet-500/10 text-violet-300 border border-violet-500/25 hover:bg-violet-500/20 transition-all"
-                >
-                  📦 {pkg.name}
-                  <span className="opacity-60">
-                    {" "}
-                    ({pkg.services.length} خدمت)
-                  </span>
-                </button>
+        {showServiceItems && (
+          <Section title={`ردیف‌های فاکتور (${items.length})`} icon="🧾">
+            {packages.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 mb-4">
+                <span className="text-xs text-slate-400">
+                  📦 پکیج‌های آماده:
+                </span>
+                {packages.map((pkg) => (
+                  <button
+                    key={pkg.id}
+                    type="button"
+                    onClick={() => handleApplyPackage(pkg)}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-violet-500/10 text-violet-300 border border-violet-500/25 hover:bg-violet-500/20 transition-all"
+                  >
+                    📦 {pkg.name}
+                    <span className="opacity-60">
+                      {" "}
+                      ({pkg.services.length} خدمت)
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="space-y-2">
+              {items.map((item, idx) => (
+                <ItemRow
+                  key={item._key}
+                  item={item}
+                  idx={idx}
+                  services={services}
+                  showQuoted={showQuoted}
+                  onChange={handleItemChange}
+                  onRemove={handleRemoveItem}
+                />
               ))}
             </div>
-          )}
-          <div className="space-y-2">
-            {items.map((item, idx) => (
-              <ItemRow
-                key={item._key}
-                item={item}
-                idx={idx}
-                services={services}
-                showQuoted={showQuoted}
-                onChange={handleItemChange}
-                onRemove={handleRemoveItem}
-              />
-            ))}
-          </div>
 
-          {items.length === 0 && (
-            <div className="text-center py-8 text-slate-500">
-              <p className="text-3xl mb-2">📋</p>
-              <p className="text-sm">
-                هنوز خدمتی اضافه نشده — از دکمه‌های زیر استفاده کنید
-              </p>
+            {items.length === 0 && (
+              <div className="text-center py-8 text-slate-500">
+                <p className="text-3xl mb-2">📋</p>
+                <p className="text-sm">
+                  هنوز خدمتی اضافه نشده — از دکمه‌های زیر استفاده کنید
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-3 mt-4">
+              <button
+                type="button"
+                onClick={() => setShowPicker(true)}
+                className="flex-1 min-w-[200px] py-3 rounded-xl bg-blue-500/10 border-2 border-dashed border-blue-500/40 text-blue-400 hover:bg-blue-500/15 hover:border-blue-500/60 transition-all text-sm font-medium flex items-center justify-center gap-2"
+              >
+                ⚡ انتخاب از لیست خدمات
+              </button>
+              <button
+                type="button"
+                onClick={handleAddManualRow}
+                className="py-3 px-5 rounded-xl border-2 border-dashed border-slate-600 text-slate-400 hover:border-slate-500 hover:text-slate-300 transition-all text-sm"
+              >
+                + ردیف دستی
+              </button>
             </div>
-          )}
-
-          <div className="flex flex-wrap gap-3 mt-4">
-            <button
-              type="button"
-              onClick={() => setShowPicker(true)}
-              className="flex-1 min-w-[200px] py-3 rounded-xl bg-blue-500/10 border-2 border-dashed border-blue-500/40 text-blue-400 hover:bg-blue-500/15 hover:border-blue-500/60 transition-all text-sm font-medium flex items-center justify-center gap-2"
-            >
-              ⚡ انتخاب از لیست خدمات
-            </button>
-            <button
-              type="button"
-              onClick={handleAddManualRow}
-              className="py-3 px-5 rounded-xl border-2 border-dashed border-slate-600 text-slate-400 hover:border-slate-500 hover:text-slate-300 transition-all text-sm"
-            >
-              + ردیف دستی
-            </button>
-          </div>
-        </Section>
+          </Section>
+        )}
 
         {/* Product (inventory) lines — ERP phase 2 */}
-        {products.length > 0 && (
+        {showProductItems && products.length > 0 && (
           <Section title={`کالاهای فروش (${productRows.length})`} icon="📦">
             <div className="space-y-2">
               {productRows.map((row, idx) => (
@@ -1735,20 +1748,20 @@ const InvoiceForm = () => {
                       setProductRows(next);
                     }}
                   />
-                  <input
-                    className={`${inputCls} col-span-4`}
-                    placeholder="قیمت فروش واحد"
-                    inputMode="numeric"
-                    value={row.main_price}
-                    onChange={(e) => {
-                      const next = [...productRows];
-                      next[idx] = {
-                        ...row,
-                        main_price: e.target.value.replace(/[^0-9]/g, ""),
-                      };
-                      setProductRows(next);
-                    }}
-                  />
+                  <div className="col-span-4">
+                    <MoneyInput
+                      value={Number(row.main_price) || 0}
+                      onChange={(v) => {
+                        const next = [...productRows];
+                        next[idx] = {
+                          ...row,
+                          main_price: v ? String(v) : "",
+                        };
+                        setProductRows(next);
+                      }}
+                      placeholder="قیمت فروش واحد"
+                    />
+                  </div>
                   <button
                     type="button"
                     className="col-span-1 text-rose-300 text-sm"
@@ -1782,6 +1795,14 @@ const InvoiceForm = () => {
                 به‌صورت خودکار ثبت می‌شود.
               </p>
             </div>
+          </Section>
+        )}
+        {showProductItems && products.length === 0 && (
+          <Section title="کالاهای فروش (۰)" icon="📦">
+            <p className="text-sm text-slate-400">
+              هنوز کالایی در انبار تعریف نشده است؛ ابتدا از صفحهٔ «انبار» کالا
+              بسازید و بعد اینجا از لیست کالاها فاکتور کنید.
+            </p>
           </Section>
         )}
 

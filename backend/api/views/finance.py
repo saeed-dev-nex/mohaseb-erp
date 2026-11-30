@@ -165,6 +165,23 @@ class ChequeViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = Cheque.objects.select_related('customer').all()
+        # Cheques carry no business column; they belong to the
+        # business of their customer, and lists scope the same way
+        # invoices do — one business's cheques never surface in
+        # another's list.
+        business = resolve_business(self.request)
+        if business is not None:
+            qs = qs.filter(customer__business=business)
+        elif not self.request.user.is_superuser:
+            from ..models import BusinessMembership
+
+            member_ids = BusinessMembership.objects.filter(
+                user=self.request.user,
+            ).values('business_id')
+            qs = qs.filter(
+                Q(customer__business__isnull=True)
+                | Q(customer__business_id__in=member_ids)
+            )
         status_filter = self.request.query_params.get('status', '')
         type_filter = self.request.query_params.get('type', '')
         search = self.request.query_params.get('search', '')

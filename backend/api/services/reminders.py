@@ -9,7 +9,7 @@ webhook (REMINDER_WEBHOOK_URL) so any messenger/bot can deliver it.
 
 from datetime import date, timedelta
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from ..models import Cheque, Invoice, InvoicePayment
@@ -53,12 +53,33 @@ def _cheque_row(cheque, today):
     }
 
 
-def build_reminders(today=None, within_days=7):
+def build_reminders(today=None, within_days=7, business=None, user=None):
+    """Build the digest. Without a scope it covers the whole database
+    (the management command's system-wide digest). With ``business``
+    it covers that business alone; with only ``user`` it covers the
+    user's own businesses plus unscoped records — the dashboard must
+    never show one business's reminders inside another."""
     today = today or timezone.localdate()
     horizon = today + timedelta(days=within_days)
 
+    invoice_qs = Invoice.objects.filter(status='pending', due_date__isnull=False)
+    cheque_qs = Cheque.objects.all()
+    if business is not None:
+        invoice_qs = invoice_qs.filter(business=business)
+        cheque_qs = cheque_qs.filter(customer__business=business)
+    elif user is not None and not getattr(user, 'is_superuser', False):
+        from ..business_context import legacy_scope_q
+        from ..models import BusinessMembership
+
+        invoice_qs = invoice_qs.filter(legacy_scope_q(user))
+        member_ids = BusinessMembership.objects.filter(user=user).values('business_id')
+        cheque_qs = cheque_qs.filter(
+            Q(customer__business__isnull=True)
+            | Q(customer__business_id__in=member_ids)
+        )
+
     pending = list(
-        Invoice.objects.filter(status='pending', due_date__isnull=False)
+        invoice_qs
         .select_related('customer')
         .order_by('due_date')
     )
@@ -72,7 +93,7 @@ def build_reminders(today=None, within_days=7):
             due_soon.append(row)
 
     cheques = list(
-        Cheque.objects.filter(status='pending')
+        cheque_qs.filter(status='pending')
         .select_related('customer')
         .order_by('due_date')
     )
@@ -82,7 +103,7 @@ def build_reminders(today=None, within_days=7):
                        if cheque.due_date and cheque.due_date < today]
     bounced = [
         _cheque_row(cheque, today)
-        for cheque in Cheque.objects.filter(status='bounced').select_related('customer').order_by('due_date')
+        for cheque in cheque_qs.filter(status='bounced').select_related('customer').order_by('due_date')
     ]
 
     return {

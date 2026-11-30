@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import { formatMoney, currencyLabel } from "../lib/money";
 import {
   BUSINESS_STORAGE_KEY,
+  inventoryAPI,
   invoicesAPI,
   servicesAPI,
   servicePackagesAPI,
@@ -44,6 +45,7 @@ const inp =
 type QuickItem = {
   _key: number;
   service: number | null;
+  product: number | null;
   service_title_snapshot: string;
   quantity: number;
   main_price: number;
@@ -159,6 +161,7 @@ type ServiceRowProps = {
   item: QuickItem;
   index: number;
   services: ServiceOption[];
+  catalogKind?: "service" | "product";
   showQuoted?: boolean;
   onChange: (index: number, item: QuickItem) => void;
   onRemove: (index: number) => void;
@@ -169,6 +172,7 @@ const ServiceRow = ({
   item,
   index,
   services,
+  catalogKind = "service",
   showQuoted,
   onChange,
   onRemove,
@@ -213,12 +217,17 @@ const ServiceRow = ({
               ...item,
               service_title_snapshot: val,
               service: null,
+              product: null,
             });
             setShowSvcList(val.length > 0);
           }}
           onFocus={() => item.service_title_snapshot && setShowSvcList(true)}
           onBlur={() => setTimeout(() => setShowSvcList(false), 200)}
-          placeholder="عنوان خدمت (تایپ کنید یا از لیست انتخاب کنید)"
+          placeholder={
+            catalogKind === "product"
+              ? "نام کالا (تایپ کنید یا از لیست انتخاب کنید)"
+              : "عنوان خدمت (تایپ کنید یا از لیست انتخاب کنید)"
+          }
           className={`${inp} text-xs`}
         />
         {showSvcList && filteredSvc.length > 0 && (
@@ -230,10 +239,14 @@ const ServiceRow = ({
                 onClick={() => {
                   onChange(index, {
                     ...item,
-                    service: s.id,
+                    service: catalogKind === "product" ? null : s.id,
+                    product: catalogKind === "product" ? s.id : null,
                     service_title_snapshot: s.title,
                     main_price: s.default_main_price || 0,
-                    extra_price: s.default_extra_price || 0,
+                    extra_price:
+                      catalogKind === "product"
+                        ? 0
+                        : s.default_extra_price || 0,
                   });
                   setShowSvcList(false);
                 }}
@@ -324,6 +337,7 @@ const QuickInvoiceModal = ({
     {
       _key: Math.random(),
       service: null,
+      product: null,
       service_title_snapshot: "",
       quantity: 1,
       main_price: 0,
@@ -371,6 +385,24 @@ const QuickInvoiceModal = ({
   // are collected into custom_fields. With no business selected the
   // legacy always-show behaviour is kept.
   const { current: currentBusiness } = useBusiness();
+  // The quick form's item picker follows the trade's catalog, like
+  // the full form: shop trades pick products, service trades pick
+  // services.
+  const isProductTrade = currentBusiness?.catalog_profile?.kind === "product";
+  const [products, setProducts] = useState<
+    { id: number; name: string; sale_price: number; is_active: boolean }[]
+  >([]);
+  const pickerOptions: ServiceOption[] = isProductTrade
+    ? products
+        .filter((p) => p.is_active)
+        .map((p) => ({
+          id: p.id,
+          title: p.name,
+          is_active: true,
+          default_main_price: p.sale_price,
+          default_extra_price: 0,
+        }))
+    : services;
   const invoiceProfile = currentBusiness?.invoice_profile;
   const showVehicle = invoiceProfile ? invoiceProfile.vehicle : true;
   const showPaymentCards = invoiceProfile
@@ -401,6 +433,7 @@ const QuickInvoiceModal = ({
       {
         _key: Math.random(),
         service: null,
+        product: null,
         service_title_snapshot: "",
         quantity: 1,
         main_price: 0,
@@ -441,6 +474,12 @@ const QuickInvoiceModal = ({
       .list()
       .then(({ data }) => setServices(data.results || data))
       .catch(() => {});
+    if (isProductTrade) {
+      inventoryAPI
+        .products()
+        .then(({ data }) => setProducts(data))
+        .catch(() => {});
+    }
     invoiceSettingsAPI
       .get()
       .then(({ data }) =>
@@ -484,6 +523,7 @@ const QuickInvoiceModal = ({
       {
         _key: Math.random(),
         service: null,
+        product: null,
         service_title_snapshot: "",
         quantity: 1,
         main_price: 0,
@@ -500,6 +540,7 @@ const QuickInvoiceModal = ({
       .map((s: any) => ({
         _key: Math.random(),
         service: s.id,
+        product: null,
         service_title_snapshot: s.title,
         quantity: 1,
         main_price: s.default_main_price || 0,
@@ -577,6 +618,7 @@ const QuickInvoiceModal = ({
           .map((it: any) => ({
             _key: Math.random(),
             service: it.service || null,
+            product: it.product || null,
             service_title_snapshot:
               it.service_title_snapshot || it.service_title || "",
             quantity: it.quantity || 1,
@@ -702,6 +744,7 @@ const QuickInvoiceModal = ({
           .filter((it) => it.service_title_snapshot || it.main_price)
           .map((it) => ({
             service: it.service || null,
+            product: it.product || null,
             service_title_snapshot: it.service_title_snapshot,
             quantity: Number(it.quantity) || 1,
             main_price: Number(it.main_price) || 0,
@@ -1248,7 +1291,7 @@ const QuickInvoiceModal = ({
                     + ردیف جدید
                   </button>
                 </div>
-                {packages.length > 0 && (
+                {packages.length > 0 && !isProductTrade && (
                   <div className="flex flex-wrap items-center gap-1.5 mb-2">
                     <span className="text-[11px] text-slate-500">
                       📦 پکیج آماده:
@@ -1271,7 +1314,8 @@ const QuickInvoiceModal = ({
                       key={item._key}
                       item={item}
                       index={idx}
-                      services={services}
+                      services={pickerOptions}
+                      catalogKind={isProductTrade ? "product" : "service"}
                       showQuoted={showQuoted}
                       onChange={updateRow}
                       onRemove={removeRow}

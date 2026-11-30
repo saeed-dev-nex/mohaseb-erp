@@ -35,7 +35,7 @@ from ..services.inventory import (
 )
 from .accounting import _require_business, _require_write
 
-IN_KINDS = ('in_purchase', 'in_return', 'in_adjust', 'in_transfer', 'in_production')
+IN_KINDS = ('in_purchase', 'in_opening', 'in_return', 'in_adjust', 'in_transfer', 'in_production')
 
 
 class WarehouseViewSet(viewsets.ModelViewSet):
@@ -172,12 +172,17 @@ class ProductViewSet(viewsets.ModelViewSet):
                 {'category': 'دسته‌بندی باید از همین کسب‌وکار باشد.'}
             )
 
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         business = _require_business(self.request)
         _require_write(self.request, business)
         self._guard_category(serializer, business)
         if (serializer.validated_data.get('code') or '').strip():
-            serializer.save(business=business)
+            product = serializer.save(business=business)
+            self._apply_opening_stock(business, product)
             return
         # Auto code: the next sequential numeric code of this business
         # (seeded catalogs start at 1001). Retried on the unique
@@ -192,11 +197,65 @@ class ProductViewSet(viewsets.ModelViewSet):
         next_code = (max(numeric_codes) + 1) if numeric_codes else 1001
         for attempt in range(5):
             try:
-                serializer.save(business=business, code=str(next_code + attempt))
+                product = serializer.save(business=business, code=str(next_code + attempt))
+                self._apply_opening_stock(business, product)
                 return
             except IntegrityError:
                 continue
         raise ValidationError({'code': 'ساخت کد خودکار ناموفق بود؛ یک کد دستی وارد کنید.'})
+
+    def _apply_opening_stock(self, business, product):
+        """Optional opening stock on product creation: the quantity
+        the business already holds when the product is first defined.
+        Posted as an ``in_opening`` movement into the chosen (or
+        default) warehouse at the given unit cost, which also seeds
+        the product's weighted-average cost."""
+        raw_qty = self.request.data.get('opening_stock')
+        if raw_qty in (None, ''):
+            return
+        from decimal import Decimal, InvalidOperation
+
+        try:
+            quantity = Decimal(str(raw_qty))
+        except InvalidOperation:
+            raise ValidationError({'opening_stock': 'موجودی اولیه باید عدد باشد.'})
+        if quantity <= 0:
+            return
+        raw_cost = self.request.data.get('opening_unit_cost')
+        try:
+            unit_cost = (
+                Decimal(str(raw_cost)) if raw_cost not in (None, '')
+                else Decimal(product.average_cost or 0)
+            )
+        except InvalidOperation:
+            raise ValidationError({'opening_unit_cost': 'بهای واحد موجودی اولیه باید عدد باشد.'})
+
+        from ..models import StockMovement, Warehouse
+        from ..services.inventory import get_default_warehouse, recompute_average_cost
+        from django.utils import timezone
+
+        warehouse = None
+        raw_warehouse = self.request.data.get('opening_warehouse')
+        if raw_warehouse not in (None, ''):
+            warehouse = Warehouse.objects.filter(
+                business=business, pk=raw_warehouse,
+            ).first()
+            if warehouse is None:
+                raise ValidationError({'opening_warehouse': 'انبار انتخاب‌شده در این کسب‌وکار نیست.'})
+        if warehouse is None:
+            warehouse = get_default_warehouse(business)
+        StockMovement.objects.create(
+            business=business,
+            product=product,
+            warehouse=warehouse,
+            kind='in_opening',
+            quantity=quantity,
+            unit_cost=unit_cost,
+            date=timezone.localdate(),
+            note='موجودی اولیه هنگام تعریف کالا',
+            created_by=self.request.user,
+        )
+        recompute_average_cost(product)
 
     def perform_update(self, serializer):
         business = _require_business(self.request)
