@@ -40,13 +40,14 @@ def _module_for_path(path):
     """ERP module a request path belongs to (for role-scoped writes)."""
     prefixes = (
         (('/api/accounts/', '/api/journal-entries/', '/api/accounting/'), 'accounting'),
-        (('/api/products/', '/api/purchases/', '/api/warehouses/',
-          '/api/stock-transfers/', '/api/stock-counts/', '/api/inventory/'), 'inventory'),
+        (('/api/products/', '/api/product-categories/', '/api/purchases/',
+          '/api/warehouses/', '/api/stock-transfers/', '/api/stock-counts/',
+          '/api/inventory/'), 'inventory'),
         (('/api/payroll-periods/', '/api/employment-profiles/', '/api/payslips/',
-          '/api/payroll/settings/'), 'payroll'),
+          '/api/employee-loans/', '/api/payroll/settings/'), 'payroll'),
         (('/api/tax/', '/api/moadian-submissions/'), 'tax'),
         (('/api/fixed-assets/', '/api/depreciation-runs/'), 'assets'),
-        (('/api/pos-tables/', '/api/pos-orders/'), 'invoices'),
+        (('/api/pos-tables/', '/api/pos-orders/', '/api/invoices/'), 'invoices'),
         (('/api/hr/',), 'payroll'),
     )
     for group, module in prefixes:
