@@ -506,6 +506,22 @@ export default function UsersPage() {
         ...(assignBusiness.role_presets ?? []).filter((p) => p.key !== "owner"),
       ]
     : [];
+  // Edit mode: the user's memberships — the role they hold in each
+  // business, from that business's own trade presets (same pattern as
+  // the create form, applied to every business they belong to).
+  type EditMembership = { business: Business; role: string };
+  const [editMemberships, setEditMemberships] = useState<EditMembership[]>([]);
+  const [membershipBusy, setMembershipBusy] = useState("");
+  const [membershipError, setMembershipError] = useState("");
+  const [addBizId, setAddBizId] = useState("");
+  const [addRole, setAddRole] = useState("");
+  const addBiz = businesses.find((b) => String(b.id) === addBizId);
+  const addRoleOptions = addBiz
+    ? [
+        OWNER_CARD,
+        ...(addBiz.role_presets ?? []).filter((p) => p.key !== "owner"),
+      ]
+    : [];
   const myRole = currentBusiness?.my_role ?? null;
   const isBusinessMember = Boolean(myRole);
   const canManageBusiness =
@@ -572,6 +588,28 @@ export default function UsersPage() {
     setAccessForm(null);
     setAccessMode("default");
     setShowModal(true);
+    // Load the user's business memberships so their role in each
+    // business can be edited right here, with that trade's roles.
+    setEditMemberships([]);
+    setMembershipError("");
+    setMembershipBusy("");
+    setAddBizId("");
+    setAddRole("");
+    void Promise.all(
+      businesses.map(async (b) => {
+        try {
+          const { data } = await businessesAPI.members(b.id);
+          const mine = (data as MemberRow[]).find(
+            (m) => m.username === user.username,
+          );
+          return mine ? { business: b, role: mine.role } : null;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((rows) =>
+      setEditMemberships(rows.filter((r): r is EditMembership => r !== null)),
+    );
     // Stage 6: load the user's module restriction row (null = role default)
     usersAPI
       .getModuleAccess(user.id)
@@ -585,6 +623,47 @@ export default function UsersPage() {
         }
       })
       .catch(() => {});
+  };
+
+  const changeMembershipRole = async (businessId: number, role: string) => {
+    if (!editingUser) return;
+    setMembershipBusy(String(businessId));
+    setMembershipError("");
+    try {
+      await businessesAPI.addMember(businessId, {
+        username: editingUser.username,
+        role,
+      });
+      setEditMemberships((rows) =>
+        rows.map((r) => (r.business.id === businessId ? { ...r, role } : r)),
+      );
+    } catch (e) {
+      setMembershipError(formatApiError(e, "تغییر نقش انجام نشد."));
+    } finally {
+      setMembershipBusy("");
+    }
+  };
+
+  const addToBusiness = async () => {
+    if (!editingUser || !addBiz || !addRole) return;
+    setMembershipBusy("add");
+    setMembershipError("");
+    try {
+      await businessesAPI.addMember(addBiz.id, {
+        username: editingUser.username,
+        role: addRole,
+      });
+      setEditMemberships((rows) => [
+        ...rows,
+        { business: addBiz, role: addRole },
+      ]);
+      setAddBizId("");
+      setAddRole("");
+    } catch (e) {
+      setMembershipError(formatApiError(e, "افزودن به کسب‌وکار انجام نشد."));
+    } finally {
+      setMembershipBusy("");
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -779,7 +858,7 @@ export default function UsersPage() {
                       نام کاربری
                     </th>
                     <th className="text-right px-4 py-3.5 text-slate-400 font-medium">
-                      سطح دسترسی
+                      سطح سیستمی
                     </th>
                     <th className="text-right px-4 py-3.5 text-slate-400 font-medium">
                       وضعیت
@@ -1044,33 +1123,140 @@ export default function UsersPage() {
                   </div>
 
                   {editingUser && (
-                    <div>
-                      <label className="block text-sm font-medium text-slate-300 mb-2">
-                        سطح دسترسی
-                      </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {ROLE_OPTIONS.map((opt) => (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() =>
-                              setForm((f) => ({ ...f, role: opt.value }))
-                            }
-                            className={`p-3 rounded-xl border text-xs font-medium transition-all duration-200
-                        flex flex-col items-center gap-1 text-center
-                        ${
-                          form.role === opt.value
-                            ? "bg-purple-500/20 border-purple-500/50 text-purple-300"
-                            : "bg-slate-800 border-slate-600 text-slate-400 hover:border-slate-500 hover:text-slate-300"
-                        }`}
-                          >
-                            <span className="text-lg">{opt.icon}</span>
-                            <span>{opt.label.split(" ")[0]}</span>
-                          </button>
-                        ))}
-                      </div>
-                      <p className="text-slate-500 text-xs mt-2">
-                        {ROLE_OPTIONS.find((o) => o.value === form.role)?.label}
+                    <div className="p-3 bg-slate-800/50 rounded-xl border border-purple-500/30 space-y-4">
+                      <p className="text-slate-200 text-sm font-medium">
+                        🏢 عضویت‌ها و نقش در کسب‌وکارها
+                      </p>
+                      {membershipError && (
+                        <p className="text-red-400 text-xs">
+                          {membershipError}
+                        </p>
+                      )}
+                      {editMemberships.length === 0 ? (
+                        <p className="text-slate-500 text-xs leading-6">
+                          این کاربر هنوز عضو هیچ کسب‌وکاری نیست؛ از بخش «افزودن
+                          به کسب‌وکار» پایین همین قسمت عضوش کنید.
+                        </p>
+                      ) : (
+                        editMemberships.map(({ business, role }) => {
+                          const options = [
+                            OWNER_CARD,
+                            ...(business.role_presets ?? []).filter(
+                              (p) => p.key !== "owner",
+                            ),
+                          ];
+                          return (
+                            <div key={business.id} className="space-y-2">
+                              <p className="text-xs text-slate-300 font-medium">
+                                {business.name} — نقش‌ها بر اساس صنف همین
+                                کسب‌وکار:
+                              </p>
+                              <div className="grid grid-cols-2 gap-2">
+                                {options.map((r) => (
+                                  <button
+                                    key={r.key}
+                                    type="button"
+                                    disabled={
+                                      membershipBusy === String(business.id)
+                                    }
+                                    onClick={() =>
+                                      void changeMembershipRole(
+                                        business.id,
+                                        r.key,
+                                      )
+                                    }
+                                    className={`p-3 rounded-xl border text-right transition-all duration-200 disabled:opacity-50 ${
+                                      role === r.key
+                                        ? "bg-purple-500/20 border-purple-500/60 text-purple-200"
+                                        : "bg-slate-800 border-slate-600 text-slate-300 hover:border-slate-500"
+                                    }`}
+                                  >
+                                    <span className="block text-sm font-semibold">
+                                      {r.label}
+                                    </span>
+                                    {r.description && (
+                                      <span className="block text-[11px] leading-5 mt-1 text-slate-400">
+                                        {r.description}
+                                      </span>
+                                    )}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                      {businesses.some(
+                        (b) =>
+                          !editMemberships.find((m) => m.business.id === b.id),
+                      ) && (
+                        <div className="space-y-2 border-t border-slate-700 pt-3">
+                          <label className="block text-xs text-slate-400">
+                            افزودن به کسب‌وکار دیگر
+                          </label>
+                          <div className="flex gap-2">
+                            <select
+                              value={addBizId}
+                              onChange={(e) => {
+                                setAddBizId(e.target.value);
+                                const target = businesses.find(
+                                  (b) => String(b.id) === e.target.value,
+                                );
+                                const presets = target?.role_presets ?? [];
+                                setAddRole(
+                                  presets.find(
+                                    (p) =>
+                                      p.key === "seller" ||
+                                      p.key === "operator",
+                                  )?.key ??
+                                    presets[0]?.key ??
+                                    "manager",
+                                );
+                              }}
+                              className="flex-1 px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500"
+                            >
+                              <option value="">انتخاب کسب‌وکار…</option>
+                              {businesses
+                                .filter(
+                                  (b) =>
+                                    !editMemberships.find(
+                                      (m) => m.business.id === b.id,
+                                    ),
+                                )
+                                .map((b) => (
+                                  <option key={b.id} value={b.id}>
+                                    {b.name}
+                                  </option>
+                                ))}
+                            </select>
+                            <select
+                              value={addRole}
+                              onChange={(e) => setAddRole(e.target.value)}
+                              disabled={!addBiz}
+                              className="flex-1 px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-50"
+                            >
+                              {addRoleOptions.map((r) => (
+                                <option key={r.key} value={r.key}>
+                                  {r.label}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={
+                                !addBiz || !addRole || membershipBusy === "add"
+                              }
+                              onClick={() => void addToBusiness()}
+                              className="px-4 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-sm font-medium rounded-xl transition-colors"
+                            >
+                              افزودن
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <p className="text-slate-500 text-xs leading-6">
+                        تغییر نقش بلافاصله اعمال می‌شود؛ دسترسی‌های کاربر در هر
+                        کسب‌وکار دقیقاً از نقش او در همان کسب‌وکار می‌آید.
                       </p>
                     </div>
                   )}
@@ -1149,32 +1335,29 @@ export default function UsersPage() {
                     </div>
                   )}
 
-                  {!editingUser && (
-                    <div>
-                      <label className="block text-sm font-medium text-slate-300 mb-2">
-                        سطح سیستمی
-                      </label>
-                      <select
-                        value={form.role}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, role: e.target.value }))
-                        }
-                        className="w-full px-4 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500"
-                      >
-                        {ROLE_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.icon} {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                      <p className="text-slate-500 text-xs mt-2 leading-6">
-                        فقط برای دسترسی‌های کل سیستم است (مثل ساخت کسب‌وکار تازه
-                        یا مدیریت همهٔ کاربران)؛ نقش روزمرهٔ کاربر همان نقش
-                        کسب‌وکاری بالاست و برای بیشتر کاربران «اپراتور» درست
-                        است.
-                      </p>
-                    </div>
-                  )}
+                  <div>
+                    <label className="block text-sm font-medium text-slate-300 mb-2">
+                      سطح سیستمی
+                    </label>
+                    <select
+                      value={form.role}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, role: e.target.value }))
+                      }
+                      className="w-full px-4 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500"
+                    >
+                      {ROLE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.icon} {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-slate-500 text-xs mt-2 leading-6">
+                      فقط برای دسترسی‌های کل سیستم است (مثل ساخت کسب‌وکار تازه
+                      یا مدیریت همهٔ کاربران)؛ نقش روزمرهٔ کاربر همان نقش
+                      کسب‌وکاری بالاست و برای بیشتر کاربران «اپراتور» درست است.
+                    </p>
+                  </div>
 
                   {editingUser && accessForm && (
                     <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700 space-y-3">
