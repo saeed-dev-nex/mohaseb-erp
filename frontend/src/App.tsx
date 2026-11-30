@@ -25,6 +25,7 @@ const Invoices = lazy(() => import("./pages/Invoices"));
 const InvoiceForm = lazy(() => import("./pages/InvoiceForm"));
 const InvoiceDetail = lazy(() => import("./pages/InvoiceDetail"));
 const Reports = lazy(() => import("./pages/Reports"));
+const AuditLogPage = lazy(() => import("./pages/AuditLogPage"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Expenses = lazy(() => import("./pages/Expenses"));
 const Cheques = lazy(() => import("./pages/Cheques"));
@@ -214,6 +215,16 @@ function App() {
                 element={
                   <ModuleRoute module="reports">
                     <Reports />
+                  </ModuleRoute>
+                }
+              />
+
+              {/* Audit log */}
+              <Route
+                path="audit-log"
+                element={
+                  <ModuleRoute module="reports">
+                    <AuditLogPage />
                   </ModuleRoute>
                 }
               />
