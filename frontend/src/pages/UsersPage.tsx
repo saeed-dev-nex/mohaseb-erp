@@ -925,7 +925,7 @@ export default function UsersPage() {
           {/* Create/Edit Modal */}
           {showModal && (
             <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-              <div className="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl">
+              <div className="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl max-h-[92vh] overflow-y-auto">
                 <div className="p-6 border-b border-slate-700 flex items-center justify-between">
                   <h2 className="text-lg font-bold text-white">
                     {editingUser ? "✏️ ویرایش کاربر" : "➕ کاربر جدید"}
@@ -1043,95 +1043,135 @@ export default function UsersPage() {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      سطح دسترسی
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {ROLE_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() =>
-                            setForm((f) => ({ ...f, role: opt.value }))
-                          }
-                          className={`p-3 rounded-xl border text-xs font-medium transition-all duration-200
+                  {editingUser && (
+                    <div>
+                      <label className="block text-sm font-medium text-slate-300 mb-2">
+                        سطح دسترسی
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {ROLE_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              setForm((f) => ({ ...f, role: opt.value }))
+                            }
+                            className={`p-3 rounded-xl border text-xs font-medium transition-all duration-200
                         flex flex-col items-center gap-1 text-center
                         ${
                           form.role === opt.value
                             ? "bg-purple-500/20 border-purple-500/50 text-purple-300"
                             : "bg-slate-800 border-slate-600 text-slate-400 hover:border-slate-500 hover:text-slate-300"
                         }`}
-                        >
-                          <span className="text-lg">{opt.icon}</span>
-                          <span>{opt.label.split(" ")[0]}</span>
-                        </button>
-                      ))}
+                          >
+                            <span className="text-lg">{opt.icon}</span>
+                            <span>{opt.label.split(" ")[0]}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-slate-500 text-xs mt-2">
+                        {ROLE_OPTIONS.find((o) => o.value === form.role)?.label}
+                      </p>
                     </div>
-                    <p className="text-slate-500 text-xs mt-2">
-                      {ROLE_OPTIONS.find((o) => o.value === form.role)?.label}
-                    </p>
-                  </div>
+                  )}
 
                   {!editingUser && businesses.length > 0 && (
-                    <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700 space-y-3">
-                      <p className="text-slate-300 text-sm font-medium">
-                        🏢 عضویت در کسب‌وکار
+                    <div className="p-3 bg-slate-800/50 rounded-xl border border-purple-500/30 space-y-3">
+                      <p className="text-slate-200 text-sm font-medium">
+                        🏢 کسب‌وکار و نقش کاربر
                       </p>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1.5">
-                            کسب‌وکار
-                          </label>
-                          <select
-                            value={assignBusinessId}
-                            onChange={(e) => {
-                              setAssignBusinessId(e.target.value);
-                              const target = businesses.find(
-                                (b) => String(b.id) === e.target.value,
-                              );
-                              const presets = target?.role_presets ?? [];
-                              setAssignRole(
-                                presets.find(
-                                  (p) =>
-                                    p.key === "seller" || p.key === "operator",
-                                )?.key ??
-                                  presets[0]?.key ??
-                                  "manager",
-                              );
-                            }}
-                            className="w-full px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500"
-                          >
-                            <option value="">بدون عضویت</option>
-                            {businesses.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1.5">
-                            نقش در کسب‌وکار
-                          </label>
-                          <select
-                            value={assignRole}
-                            onChange={(e) => setAssignRole(e.target.value)}
-                            disabled={!assignBusiness}
-                            className="w-full px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-50"
-                          >
-                            {assignRoleOptions.map((r) => (
-                              <option key={r.key} value={r.key}>
-                                {r.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1.5">
+                          کسب‌وکار
+                        </label>
+                        <select
+                          value={assignBusinessId}
+                          onChange={(e) => {
+                            setAssignBusinessId(e.target.value);
+                            const target = businesses.find(
+                              (b) => String(b.id) === e.target.value,
+                            );
+                            const presets = target?.role_presets ?? [];
+                            setAssignRole(
+                              presets.find(
+                                (p) =>
+                                  p.key === "seller" || p.key === "operator",
+                              )?.key ??
+                                presets[0]?.key ??
+                                "manager",
+                            );
+                          }}
+                          className="w-full px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500"
+                        >
+                          <option value="">بدون عضویت در کسب‌وکار</option>
+                          {businesses.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
+                      {assignBusiness && (
+                        <>
+                          <p className="text-xs text-slate-400">
+                            نقش در «{assignBusiness.name}» — نقش‌ها بر اساس صنف
+                            همین کسب‌وکارند:
+                          </p>
+                          <div className="grid grid-cols-2 gap-2">
+                            {assignRoleOptions.map((r) => (
+                              <button
+                                key={r.key}
+                                type="button"
+                                onClick={() => setAssignRole(r.key)}
+                                className={`p-3 rounded-xl border text-right transition-all duration-200 ${
+                                  assignRole === r.key
+                                    ? "bg-purple-500/20 border-purple-500/60 text-purple-200"
+                                    : "bg-slate-800 border-slate-600 text-slate-300 hover:border-slate-500"
+                                }`}
+                              >
+                                <span className="block text-sm font-semibold">
+                                  {r.label}
+                                </span>
+                                {r.description && (
+                                  <span className="block text-[11px] leading-5 mt-1 text-slate-400">
+                                    {r.description}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
                       <p className="text-slate-500 text-xs leading-6">
-                        نقش‌ها و دسترسی‌ها بر اساس صنف همین کسب‌وکارند؛ کاربر
-                        فقط بخش‌های مربوط به نقش خودش را می‌بیند و به بقیه
-                        دسترسی ندارد.
+                        دسترسی‌های کاربر دقیقاً از همین نقش می‌آید؛ فقط بخش‌های
+                        مربوط به نقش خودش را می‌بیند.
+                      </p>
+                    </div>
+                  )}
+
+                  {!editingUser && (
+                    <div>
+                      <label className="block text-sm font-medium text-slate-300 mb-2">
+                        سطح سیستمی
+                      </label>
+                      <select
+                        value={form.role}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, role: e.target.value }))
+                        }
+                        className="w-full px-4 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-white text-sm outline-none focus:ring-2 focus:ring-purple-500"
+                      >
+                        {ROLE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.icon} {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-slate-500 text-xs mt-2 leading-6">
+                        فقط برای دسترسی‌های کل سیستم است (مثل ساخت کسب‌وکار تازه
+                        یا مدیریت همهٔ کاربران)؛ نقش روزمرهٔ کاربر همان نقش
+                        کسب‌وکاری بالاست و برای بیشتر کاربران «اپراتور» درست
+                        است.
                       </p>
                     </div>
                   )}
