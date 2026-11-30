@@ -1326,6 +1326,11 @@ export const taxAPI = {
       responseType: "blob",
     }),
   submissions: () => api.get("moadian-submissions/"),
+  exportExcel: (status = "queued") =>
+    api.get("moadian-submissions/export-excel/", {
+      params: { status },
+      responseType: "blob",
+    }),
   queue: (invoice: number) =>
     api.post<MoadianSubmission>("moadian-submissions/queue/", { invoice }),
   markSent: (id: number, data: Payload = {}) =>

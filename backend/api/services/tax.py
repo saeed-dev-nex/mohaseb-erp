@@ -1,6 +1,7 @@
 """Tax reporting + fixed-asset depreciation services (ERP phase 4)."""
 
 import datetime
+import io
 from decimal import Decimal
 
 from django.db import transaction
@@ -32,6 +33,109 @@ def quarter_bounds(year, season):
 def invoice_vat(invoice):
     """Output VAT of one sales invoice: stored tax % over its subtotal."""
     return money(invoice.total_amount * invoice.tax / Decimal(100))
+
+
+MOADIAN_EXCEL_HEADERS = [
+    'سریال صورتحساب', 'تاریخ صدور صورتحساب', 'نوع صورتحساب',
+    'الگوی صورتحساب', 'موضوع صورتحساب', 'شناسهٔ یکتای مالیاتی',
+    'کد اقتصادی فروشنده', 'نام خریدار', 'نوع خریدار',
+    'شناسهٔ اقتصادی / کد ملی خریدار', 'ردیف قلم', 'شرح کالا / خدمت',
+    'شناسهٔ کالا / خدمت (۱۳ رقمی)', 'واحد اندازه‌گیری', 'مقدار',
+    'مبلغ واحد (ریال)', 'مبلغ کل ردیف (ریال)',
+    'نرخ مالیات بر ارزش افزوده (درصد)', 'مبلغ مالیات بر ارزش افزودهٔ ردیف (ریال)',
+    'تخفیف کل صورتحساب (ریال)', 'مبلغ نهایی صورتحساب (ریال)',
+    'روش تسویه', 'وضعیت در صف ارسال',
+]
+
+
+def build_moadian_excel(business, submissions):
+    """Bulk .xlsx of مؤدیان-queue invoices in the e-invoice layout.
+
+    Manual submission stays the workflow (Saeed's decision): the
+    accountant registers the invoices in the taxpayer portal or an
+    intermediary panel and records the outcome back on the queue.
+    This file is the hand-off — one row per invoice item with the
+    header fields repeated on every row, the layout bulk-entry
+    sheets use. Amounts are stored in Toman across the app but
+    سامانهٔ مؤدیان works in Rial, so every amount is converted
+    (×10). The 13-digit کالا/خدمت id (stuffid) is not tracked in
+    the catalog yet, so its column ships empty for the accountant
+    to fill in before registration — see the راهنما sheet.
+    """
+    from django.utils import timezone as dj_timezone
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    settings = get_tax_settings(business)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = 'صورتحساب‌ها'
+    sheet.sheet_view.rightToLeft = True
+    sheet.append(MOADIAN_EXCEL_HEADERS)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    for submission in submissions:
+        invoice = submission.invoice
+        customer = invoice.customer
+        local_date = dj_timezone.localtime(invoice.date).date()
+        jy, jm, jd = gregorian_to_jalali(
+            local_date.year, local_date.month, local_date.day,
+        )
+        is_type_one = bool(customer) and (
+            customer.person_type == 'legal' or bool(customer.national_id)
+        )
+        header = [
+            invoice.invoice_number,
+            f'{jy:04d}/{jm:02d}/{jd:02d}',
+            'نوع اول' if is_type_one else 'نوع دوم',
+            'فروش', 'اصلی',
+            submission.unique_id,
+            settings.economic_code,
+            customer.name if customer else '',
+            'حقوقی' if customer and customer.person_type == 'legal' else 'حقیقی',
+            customer.national_id if customer and customer.national_id else '',
+        ]
+        totals = [
+            int(invoice.discount * 10),
+            int(invoice.final_amount * 10),
+            'نقدی' if invoice.status == 'paid' else 'نسیه',
+            submission.get_status_display(),
+        ]
+        items = list(invoice.items.all())
+        if not items:
+            sheet.append(header + [1, invoice.description or '', '', '', 0, 0, 0,
+                                    int(invoice.tax), 0] + totals)
+            continue
+        for index, item in enumerate(items, 1):
+            unit_price = item.main_price + item.extra_price
+            line_vat = money(item.line_total * invoice.tax / Decimal(100))
+            sheet.append(header + [
+                index,
+                item.product.name if item.product else item.service_title,
+                '',
+                item.product.unit if item.product else 'عدد',
+                item.quantity,
+                int(unit_price * 10),
+                int(item.line_total * 10),
+                int(invoice.tax),
+                int(line_vat * 10),
+            ] + totals)
+    guide = workbook.create_sheet('راهنما')
+    guide.sheet_view.rightToLeft = True
+    for line in [
+        'خروجی گروهی صورتحساب‌ها برای ثبت دستی در سامانهٔ مؤدیان',
+        '',
+        '۱) هر ردیف، یک قلم کالا/خدمت است و ردیف‌های هم‌سریال، یک صورتحساب را می‌سازند.',
+        '۲) همهٔ مبالغ به ریال تبدیل شده‌اند (مبالغ داخل برنامه تومان است).',
+        '۳) ستون «شناسهٔ کالا / خدمت» را پیش از ثبت، با شناسهٔ ۱۳ رقمی سامانهٔ شناسهٔ کالا و خدمت (stuffid.tax.gov.ir) تکمیل کنید.',
+        '۴) صورتحساب خریدار حقوقی یا دارای شناسهٔ اقتصادی/ملی «نوع اول» و بقیه «نوع دوم» علامت خورده‌اند؛ پیش از ثبت بررسی کنید.',
+        '۵) پس از ثبت در کارپوشه، نتیجه را در همین برنامه (صفحهٔ مالیات ← سامانهٔ مؤدیان) با دکمهٔ «ثبت ارسال موفق» و شناسهٔ یکتای صادرشده از سامانه ثبت کنید.',
+    ]:
+        guide.append([line])
+    guide.column_dimensions['A'].width = 110
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
 
 
 def vat_report(business, year, season):
