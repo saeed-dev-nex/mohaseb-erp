@@ -17,6 +17,13 @@ INVENTORY_ACCOUNT = '1105'   # موجودی کالا
 PAYABLES_ACCOUNT = '2101'    # حساب‌های پرداختنی تجاری
 RECEIVABLES_ACCOUNT = '1103'  # حساب‌های دریافتنی تجاری
 SALES_REVENUE_ACCOUNT = '4101'  # درآمد فروش کالا
+SERVICE_REVENUE_ACCOUNT = '4102'  # درآمد ارائه خدمات
+SALES_DISCOUNT_ACCOUNT = '4103'  # برگشت از فروش و تخفیفات
+VAT_PAYABLE_ACCOUNT = '2105'  # مالیات پرداختنی (ارزش افزودهٔ فروش)
+OTHER_INCOME_ACCOUNT = '4201'  # سایر درآمدها (کارمزد و رندینگ مثبت)
+OTHER_EXPENSE_ACCOUNT = '5206'  # سایر هزینه‌های عملیاتی (رندینگ منفی)
+CASH_ACCOUNT = '1101'        # صندوق
+BANK_ACCOUNT = '1102'        # بانک‌ها
 COGS_ACCOUNT = '5101'        # بهای تمام‌شده کالای فروش‌رفته
 
 
@@ -267,9 +274,26 @@ def post_sale(invoice, user=None):
         cogs += Decimal(item.quantity) * product.average_cost
     # Revenue covers the whole invoice: product lines plus service
     # lines (an item without a product is a service/adhoc line).
+    product_revenue = sum((Decimal(item.line_total) for item in items), Decimal(0))
     revenue = sum((Decimal(item.line_total) for item in all_items), Decimal(0))
+    service_revenue = revenue - product_revenue
     business = invoice.business
-    if revenue > 0:
+    # The journal must carry the invoice's FULL economics, not just net
+    # revenue: the receivable equals what the customer actually owes,
+    # with VAT owed to the tax authority, discounts as contra-revenue,
+    # and commission + rounding as other income/expense. Before this,
+    # the ledger's receivable never matched the invoice subledger
+    # whenever tax, discount, or commission existed. All components are
+    # whole-Toman (journal lines are 0dp); the receivable is their sum,
+    # which equals final_amount whenever the stored amounts are whole.
+    from .tax import invoice_vat
+
+    vat = invoice_vat(invoice)
+    discount = Decimal(invoice.discount or 0)
+    commission = Decimal(invoice.commission_total or 0)
+    rounding = Decimal(invoice.rounding_amount or 0)
+    receivable = revenue + vat - discount + commission + rounding
+    if receivable > 0 or revenue > 0:
         has_products = bool(items)
         has_services = len(all_items) > len(items)
         if has_products and has_services:
@@ -278,15 +302,30 @@ def post_sale(invoice, user=None):
             sale_label = 'فروش خدمات'
         else:
             sale_label = 'فروش کالا'
-        invoice.sales_journal = create_posted_entry(
-            business, sale_date,
-            f'{sale_label} — فاکتور {invoice.invoice_number or invoice.id}',
-            [
-                (RECEIVABLES_ACCOUNT, revenue, Decimal(0), invoice.customer, 'مطالبات از مشتری'),
-                (SALES_REVENUE_ACCOUNT, Decimal(0), revenue, None, f'درآمد {sale_label}'),
-            ],
-            reference=f'INV-{invoice.invoice_number or invoice.id}',
-        )
+        lines = []
+        if receivable:
+            lines.append((RECEIVABLES_ACCOUNT, receivable, Decimal(0), invoice.customer, 'مطالبات از مشتری'))
+        if discount:
+            lines.append((SALES_DISCOUNT_ACCOUNT, discount, Decimal(0), None, 'تخفیف فروش'))
+        if rounding < 0:
+            lines.append((OTHER_EXPENSE_ACCOUNT, -rounding, Decimal(0), None, 'رندینگ فاکتور'))
+        if product_revenue:
+            lines.append((SALES_REVENUE_ACCOUNT, Decimal(0), product_revenue, None, 'درآمد فروش کالا'))
+        if service_revenue:
+            lines.append((SERVICE_REVENUE_ACCOUNT, Decimal(0), service_revenue, None, 'درآمد ارائه خدمات'))
+        if vat:
+            lines.append((VAT_PAYABLE_ACCOUNT, Decimal(0), vat, None, 'مالیات بر ارزش افزودهٔ فروش'))
+        if commission:
+            lines.append((OTHER_INCOME_ACCOUNT, Decimal(0), commission, None, 'کارمزد'))
+        if rounding > 0:
+            lines.append((OTHER_INCOME_ACCOUNT, Decimal(0), rounding, None, 'رندینگ فاکتور'))
+        if lines and sum(spec[1] for spec in lines) > 0:
+            invoice.sales_journal = create_posted_entry(
+                business, sale_date,
+                f'{sale_label} — فاکتور {invoice.invoice_number or invoice.id}',
+                lines,
+                reference=f'INV-{invoice.invoice_number or invoice.id}',
+            )
     if cogs > 0:
         invoice.cogs_journal = create_posted_entry(
             business, sale_date,
@@ -320,6 +359,48 @@ def unpost_sale(invoice):
     invoice.inventory_posted = False
     invoice.save(update_fields=['sales_journal', 'cogs_journal', 'inventory_posted'])
     return invoice
+
+
+@transaction.atomic
+def post_payment(payment, user=None):
+    """سند دریافت وجه فاکتور: بدهکار صندوق/بانک، بستانکار دریافتنی‌ها.
+
+    A recorded receipt must move the general ledger too — before this,
+    payments only touched the invoice subledger, so cash/bank balances
+    and the customer's receivable in the books never reflected money
+    actually received. Cash settles into صندوق (1101); every other
+    method settles into بانک‌ها (1102). Business-less (legacy) invoices
+    have no ledger to post into and are skipped silently.
+    """
+    if payment.journal_entry_id:
+        raise ValueError('سند این پرداخت قبلاً ثبت شده است.')
+    invoice = payment.invoice
+    if invoice.business_id is None:
+        return payment
+    account = CASH_ACCOUNT if payment.method == 'cash' else BANK_ACCOUNT
+    account_label = 'صندوق' if payment.method == 'cash' else 'بانک'
+    pay_date = payment.paid_at.date() if hasattr(payment.paid_at, 'date') else payment.paid_at
+    payment.journal_entry = create_posted_entry(
+        invoice.business, pay_date,
+        f'دریافت وجه — فاکتور {invoice.invoice_number or invoice.id}',
+        [
+            (account, Decimal(payment.amount), Decimal(0), None, f'دریافت در {account_label}'),
+            (RECEIVABLES_ACCOUNT, Decimal(0), Decimal(payment.amount), invoice.customer, 'تسویهٔ مطالبات از مشتری'),
+        ],
+        reference=f'PAY-{invoice.invoice_number or invoice.id}-{payment.id}',
+    )
+    payment.save(update_fields=['journal_entry'])
+    return payment
+
+
+@transaction.atomic
+def unpost_payment(payment):
+    """حذف سند دریافت وجه (هنگام ویرایش یا حذف پرداخت)."""
+    if payment.journal_entry_id:
+        payment.journal_entry.delete()
+        payment.journal_entry = None
+        payment.save(update_fields=['journal_entry'])
+    return payment
 
 
 @transaction.atomic

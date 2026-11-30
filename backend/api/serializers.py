@@ -478,10 +478,11 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
 class InvoicePaymentSerializer(serializers.ModelSerializer):
     method_display = serializers.CharField(source='get_method_display', read_only=True)
     created_by_name = serializers.SerializerMethodField()
+    journal_entry = serializers.PrimaryKeyRelatedField(read_only=True)
 
     class Meta:
         model = InvoicePayment
-        fields = ['id', 'amount', 'method', 'method_display', 'reference', 'note', 'paid_at', 'created_by_name']
+        fields = ['id', 'amount', 'method', 'method_display', 'reference', 'note', 'paid_at', 'created_by_name', 'journal_entry']
 
     def get_created_by_name(self, obj):
         if not obj.created_by:

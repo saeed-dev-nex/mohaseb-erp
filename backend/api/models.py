@@ -388,6 +388,13 @@ class InvoicePayment(models.Model):
     reference = models.CharField(max_length=120, blank=True)
     note = models.CharField(max_length=500, blank=True)
     paid_at = models.DateTimeField(default=timezone.now)
+    # Auto-journal settling this receipt (Dr cash/bank, Cr receivables);
+    # created/removed with the payment so the ledger always matches
+    # the invoice subledger.
+    journal_entry = models.ForeignKey(
+        'JournalEntry', related_name='invoice_payments',
+        on_delete=models.SET_NULL, null=True, blank=True,
+    )
     created_by = models.ForeignKey(User, related_name='invoice_payments', on_delete=models.SET_NULL, null=True, blank=True)
 
     class Meta:

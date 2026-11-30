@@ -249,7 +249,7 @@ class ServiceRevenuePostingTests(TestCase):
         entry = JournalEntry.objects.get(id=data['sales_journal'])
         self.assertEqual(entry.total_debit, Decimal('140000'))
         revenue_line = entry.lines.get(credit=140000)
-        self.assertEqual(revenue_line.account.code, '4101')
+        self.assertEqual(revenue_line.account.code, '4102')
         receivable_line = entry.lines.get(debit=140000)
         self.assertEqual(receivable_line.party_id, self.customer.id)
         # No stock side for a pure service sale.
@@ -286,3 +286,147 @@ class ServiceRevenuePostingTests(TestCase):
         deleted = self.client.delete(f"/api/invoices/{data['id']}/", **self.headers)
         self.assertEqual(deleted.status_code, 204, deleted.content)
         self.assertFalse(JournalEntry.objects.filter(id=journal_id).exists())
+
+
+class InvoiceAccountingLinkTests(TestCase):
+    """Invoices must fully reach the general ledger: the sales journal
+    carries VAT/discount so the receivable equals the amount owed, and
+    every receipt posts its own cash/bank journal. Draft and cancelled
+    invoices carry no journals at all."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(username='acc-admin', password='<redacted>' + '-pass-12345')
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+        response = self.client.post(
+            '/api/businesses/',
+            {'name': 'حسابداری تست', 'template_key': 'services_repair', 'person_type': 'legal'},
+            format='json',
+        )
+        assert response.status_code == 201, response.content
+        self.business = Business.objects.get(name='حسابداری تست')
+        self.headers = {'HTTP_X_BUSINESS_ID': str(self.business.id)}
+        self.customer = Customer.objects.create(
+            business=self.business, name='مشتری حسابداری', party_role='customer',
+        )
+        from api.models import Service
+
+        self.service = Service.objects.filter(business=self.business).first()
+        assert self.service is not None
+
+    def _invoice(self, amount=100000, **extra):
+        payload = {
+            'customer': self.customer.id,
+            'items': [{'service': self.service.id, 'quantity': 1, 'main_price': amount}],
+        }
+        payload.update(extra)
+        created = self.client.post('/api/invoices/', payload, format='json', **self.headers)
+        assert created.status_code == 201, created.content
+        return created.data
+
+    def _lines(self, entry_id):
+        from api.models import JournalLine
+
+        return {
+            line.account.code: (line.debit, line.credit, line.party_id)
+            for line in JournalLine.objects.filter(entry_id=entry_id)
+        }
+
+    def test_sales_journal_carries_vat_and_discount(self):
+        data = self._invoice(100000, tax=10, discount=5000)
+        entry = JournalEntry.objects.get(id=data['sales_journal'])
+        lines = self._lines(entry.id)
+        # Receivable = 100000 + 10000 VAT − 5000 discount = 105000.
+        self.assertEqual(lines['1103'], (Decimal(105000), Decimal(0), self.customer.id))
+        self.assertEqual(lines['4102'][1], Decimal(100000))
+        self.assertEqual(lines['2105'][1], Decimal(10000))
+        self.assertEqual(lines['4103'][0], Decimal(5000))
+        self.assertEqual(entry.total_debit, entry.total_credit)
+        trial = self.client.get('/api/accounting/trial-balance/', **self.headers)
+        self.assertTrue(trial.data['is_balanced'])
+
+    def test_payment_posts_receipt_journal_and_settles_receivable(self):
+        data = self._invoice(100000)
+        first = self.client.post(
+            f"/api/invoices/{data['id']}/payments/",
+            {'amount': 40000, 'method': 'cash'}, format='json', **self.headers,
+        )
+        self.assertEqual(first.status_code, 201, first.content)
+        self.assertIsNotNone(first.data['journal_entry'])
+        lines = self._lines(first.data['journal_entry'])
+        self.assertEqual(lines['1101'][0], Decimal(40000))
+        self.assertEqual(lines['1103'], (Decimal(0), Decimal(40000), self.customer.id))
+
+        second = self.client.post(
+            f"/api/invoices/{data['id']}/payments/",
+            {'amount': 60000, 'method': 'card'}, format='json', **self.headers,
+        )
+        self.assertEqual(second.status_code, 201, second.content)
+        lines = self._lines(second.data['journal_entry'])
+        self.assertEqual(lines['1102'][0], Decimal(60000))
+
+        from api.models import JournalLine
+
+        receivable = JournalLine.objects.filter(
+            account__code='1103', party=self.customer,
+        )
+        debit = sum(line.debit for line in receivable)
+        credit = sum(line.credit for line in receivable)
+        self.assertEqual(debit - credit, Decimal(0))
+
+        # Editing a payment re-derives its journal.
+        edited = self.client.patch(
+            f"/api/invoices/{data['id']}/payments/{first.data['id']}/",
+            {'amount': 30000}, format='json', **self.headers,
+        )
+        self.assertEqual(edited.status_code, 200, edited.content)
+        self.assertNotEqual(edited.data['journal_entry'], first.data['journal_entry'])
+        self.assertFalse(JournalEntry.objects.filter(id=first.data['journal_entry']).exists())
+        lines = self._lines(edited.data['journal_entry'])
+        self.assertEqual(lines['1101'][0], Decimal(30000))
+
+        # Deleting a payment removes its journal with it.
+        removed = self.client.delete(
+            f"/api/invoices/{data['id']}/payments/{second.data['id']}/",
+            **self.headers,
+        )
+        self.assertEqual(removed.status_code, 204, removed.content)
+        self.assertFalse(JournalEntry.objects.filter(id=second.data['journal_entry']).exists())
+
+    def test_mark_paid_posts_receipt_journal(self):
+        data = self._invoice(80000)
+        paid = self.client.post(
+            f"/api/invoices/{data['id']}/mark_paid/", {}, format='json', **self.headers,
+        )
+        self.assertEqual(paid.status_code, 200, paid.content)
+        from api.models import InvoicePayment
+
+        payment = InvoicePayment.objects.get(invoice_id=data['id'])
+        self.assertIsNotNone(payment.journal_entry_id)
+        lines = self._lines(payment.journal_entry_id)
+        # mark-paid records method 'other' → settles into the bank.
+        self.assertEqual(lines['1102'][0], Decimal(80000))
+        self.assertEqual(lines['1103'][1], Decimal(80000))
+
+    def test_cancel_posted_invoice_removes_its_journals(self):
+        data = self._invoice(70000)
+        journal_id = data['sales_journal']
+        cancelled = self.client.patch(
+            f"/api/invoices/{data['id']}/",
+            {'status': 'cancelled'}, format='json', **self.headers,
+        )
+        self.assertEqual(cancelled.status_code, 200, cancelled.content)
+        self.assertFalse(cancelled.data['inventory_posted'])
+        self.assertFalse(JournalEntry.objects.filter(id=journal_id).exists())
+
+    def test_draft_invoice_posts_nothing_until_issued(self):
+        data = self._invoice(50000, status='draft')
+        self.assertFalse(data['inventory_posted'])
+        self.assertIsNone(data['sales_journal'])
+        issued = self.client.patch(
+            f"/api/invoices/{data['id']}/",
+            {'status': 'pending'}, format='json', **self.headers,
+        )
+        self.assertEqual(issued.status_code, 200, issued.content)
+        self.assertTrue(issued.data['inventory_posted'])
+        self.assertIsNotNone(issued.data['sales_journal'])

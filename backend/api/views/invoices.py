@@ -96,15 +96,20 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             edit_request.used_at = timezone.now()
             edit_request.save(update_fields=['status', 'used_at'])
         record_audit(user=self.request.user, instance=invoice, action='update', before=before, after=snapshot(invoice))
-        # A posted invoice's stock movements and journals were derived
-        # from its lines; re-derive them so an edit can never leave the
-        # books or the warehouse describing the pre-edit invoice.
-        if invoice.business_id is not None and invoice.inventory_posted:
+        # Posting follows the invoice lifecycle: an issued invoice
+        # (pending/paid) always carries its auto-journals and stock
+        # movements, re-derived from its current lines so an edit can
+        # never leave the books describing the pre-edit invoice; a
+        # draft or a cancelled invoice carries none — cancelling a
+        # posted invoice removes its journals instead of re-booking
+        # them, and issuing a draft posts it for the first time.
+        if invoice.business_id is not None:
             from ..services.inventory import post_sale, unpost_sale
 
             with transaction.atomic():
-                unpost_sale(invoice)
-                if invoice.items.exists():
+                if invoice.inventory_posted:
+                    unpost_sale(invoice)
+                if invoice.status not in ('draft', 'cancelled') and invoice.items.exists():
                     try:
                         post_sale(invoice, user=self.request.user)
                     except ValueError as exc:
@@ -124,13 +129,14 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             **extra,
         )
         record_audit(user=self.request.user, instance=invoice, action='create', after=snapshot(invoice))
-        # ERP phase 2+: a sales invoice posts its auto-journals
+        # ERP phase 2+: an issued sales invoice posts its auto-journals
         # (revenue over ALL lines — services included) immediately,
         # plus stock-outs and COGS for any product lines it carries.
+        # Drafts and cancelled invoices post nothing until issued.
         # A posting refusal (e.g. the business has no fiscal year at
         # all) must surface as an actionable 400, never a 500 — the
         # create is atomic, so the invoice rolls back with it.
-        if business is not None and invoice.items.exists():
+        if business is not None and invoice.items.exists() and invoice.status not in ('draft', 'cancelled'):
             from ..services.inventory import post_sale
             try:
                 post_sale(invoice, user=self.request.user)
@@ -177,6 +183,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             from ..services.inventory import unpost_sale
 
             unpost_sale(instance)
+        # Receipt journals must not outlive the invoice either (the
+        # payments themselves cascade away with it).
+        for payment in instance.payments.all():
+            if payment.journal_entry_id:
+                payment.journal_entry.delete()
         instance.delete()
 
     def get_queryset(self):
@@ -309,6 +320,15 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         payment = None
         if balance:
             payment = InvoicePayment.objects.create(invoice=invoice, amount=balance, method='other', note='ثبت پرداخت کامل از صفحه فاکتورها', created_by=request.user)
+            # The receipt settles the receivable in the general ledger.
+            from ..services.inventory import post_payment
+
+            try:
+                post_payment(payment, user=request.user)
+            except ValueError as exc:
+                from rest_framework.exceptions import ValidationError
+
+                raise ValidationError({'detail': str(exc)}) from exc
         invoice.status = 'paid'
         if not was_paid:
             invoice.paid_by = request.user
@@ -340,6 +360,16 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             if amount > remaining:
                 return Response({'amount': f'مبلغ پرداخت از ماندهٔ فاکتور ({remaining}) بیشتر است.'}, status=400)
             payment = serializer.save(invoice=invoice, created_by=request.user)
+            # The receipt settles the receivable in the general ledger
+            # (Dr cash/bank, Cr receivables) in the same transaction.
+            from ..services.inventory import post_payment
+
+            try:
+                post_payment(payment, user=request.user)
+            except ValueError as exc:
+                from rest_framework.exceptions import ValidationError
+
+                raise ValidationError({'detail': str(exc)}) from exc
             new_paid_total = already_paid + amount
             if new_paid_total >= invoice.final_amount:
                 invoice.status = 'paid'
@@ -360,7 +390,15 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             was_paid = invoice.status == 'paid'
             before_payment = InvoicePaymentSerializer(payment).data
 
+            # The payment's journal follows the payment: removed on a
+            # delete, re-derived after an edit, so the ledger never
+            # keeps a receipt the subledger no longer has (or vice
+            # versa). Validation runs BEFORE the journal is touched —
+            # a rejected edit must leave both exactly as they were.
+            from ..services.inventory import post_payment, unpost_payment
+
             if request.method == 'DELETE':
+                unpost_payment(payment)
                 payment.delete()
                 operation = 'deleted'
                 after_payment = None
@@ -374,7 +412,14 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 if other_payments + new_amount > invoice.final_amount:
                     balance_limit = max(0, int(invoice.final_amount - other_payments))
                     return Response({'amount': f'مبلغ از ماندهٔ قابل ثبت ({balance_limit}) بیشتر است.'}, status=400)
+                unpost_payment(payment)
                 payment = serializer.save()
+                try:
+                    post_payment(payment, user=request.user)
+                except ValueError as exc:
+                    from rest_framework.exceptions import ValidationError
+
+                    raise ValidationError({'detail': str(exc)}) from exc
                 operation = 'updated'
                 after_payment = InvoicePaymentSerializer(payment).data
 
@@ -739,7 +784,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             paid_by=request.user if invoice_serializer.validated_data.get('status', 'pending') == 'paid' else None,
             **({'business': business} if business is not None else {}),
         )
-        if business is not None and invoice.items.exists():
+        if business is not None and invoice.items.exists() and invoice.status not in ('draft', 'cancelled'):
             from ..services.inventory import post_sale
 
             try:
