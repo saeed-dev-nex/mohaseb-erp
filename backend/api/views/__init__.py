@@ -27,6 +27,9 @@ from .payroll import (
     EmploymentProfileViewSet, PayrollPeriodViewSet, PayrollSettingsView,
     PayslipViewSet,
 )
+from .production import BillOfMaterialsViewSet, ProductionOrderViewSet
+from .pos import PosOrderViewSet, RestaurantTableViewSet
+from .hr import AttendanceRecordViewSet, LeaveRequestViewSet, WorkShiftViewSet
 from .tax import (
     DepreciationRunViewSet, FixedAssetViewSet, MoadianSubmissionViewSet,
     SeasonalReportView, TaxSettingsView, VatReportView,
@@ -36,8 +39,8 @@ from .setup import (
     SetupProvisionDatabaseView, SetupStatusView, SetupTestDatabaseView,
 )
 from .accounting import (
-    AccountLedgerView, AccountViewSet, ChartSeedView, JournalEntryViewSet,
-    TrialBalanceView,
+    AccountLedgerView, AccountViewSet, BalanceSheetView, ChartSeedView,
+    IncomeStatementView, JournalEntryViewSet, TrialBalanceView,
 )
 from .database_config import DatabaseConfigViewSet
 from .management_views import AuditLogViewSet, DashboardViewSet, StaffViewSet, UserViewSet
@@ -57,7 +60,7 @@ __all__ = [
     'BackupViewSet', 'DatabaseConfigViewSet', 'AppUpdateViewSet', 'AuditLogViewSet', 'DashboardViewSet', 'StaffViewSet', 'UserViewSet',
     'BusinessViewSet', 'BusinessTemplateListView',
     'AccountViewSet', 'JournalEntryViewSet', 'ChartSeedView',
-    'TrialBalanceView', 'AccountLedgerView',
+    'TrialBalanceView', 'AccountLedgerView', 'IncomeStatementView', 'BalanceSheetView',
     'WarehouseViewSet', 'ProductViewSet', 'PurchaseInvoiceViewSet',
     'KardexView', 'StockAdjustView',
     'EmploymentProfileViewSet', 'PayrollPeriodViewSet', 'PayrollSettingsView',

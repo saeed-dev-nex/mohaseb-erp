@@ -45,6 +45,7 @@ type ProductForm = {
   code: string;
   name: string;
   barcode: string;
+  tax_id: string;
   unit: string;
   sale_price: number;
   shelf_location: string;
@@ -67,6 +68,7 @@ const ProductsCatalog = ({
     code: "",
     name: "",
     barcode: "",
+    tax_id: "",
     unit: profile.default_unit || "عدد",
     sale_price: 0,
     shelf_location: "",
@@ -111,6 +113,7 @@ const ProductsCatalog = ({
       code: "",
       name: "",
       barcode: "",
+      tax_id: "",
       unit: profile.default_unit || "عدد",
       sale_price: 0,
       shelf_location: "",
@@ -128,6 +131,7 @@ const ProductsCatalog = ({
       code: p.code,
       name: p.name,
       barcode: p.barcode || "",
+      tax_id: p.tax_id || "",
       unit: p.unit,
       sale_price: Number(p.sale_price) || 0,
       shelf_location: p.shelf_location || "",
@@ -149,6 +153,7 @@ const ProductsCatalog = ({
         code: form.code.trim(),
         name: form.name.trim(),
         barcode: form.barcode.trim(),
+        tax_id: form.tax_id.trim(),
         unit: form.unit.trim() || profile.default_unit || "عدد",
         sale_price: form.sale_price,
         shelf_location: form.shelf_location.trim(),
@@ -375,6 +380,24 @@ const ProductsCatalog = ({
                   value={form.barcode}
                   onChange={(e) => set("barcode", e.target.value)}
                   placeholder="بارکد کالا"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs text-slate-400">
+                  شناسهٔ مالیاتی کالا/خدمت (۱۳ رقمی)
+                </label>
+                <input
+                  className={inp}
+                  value={form.tax_id}
+                  onChange={(e) =>
+                    set(
+                      "tax_id",
+                      e.target.value.replace(/[^0-9]/g, "").slice(0, 13),
+                    )
+                  }
+                  placeholder="شناسهٔ سامانهٔ مؤدیان"
+                  inputMode="numeric"
+                  dir="ltr"
                 />
               </div>
             </div>

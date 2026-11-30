@@ -70,10 +70,11 @@ def ensure_stock_available(business, product, warehouse, quantity):
 
 
 def recompute_average_cost(product):
-    """Weighted average over the product's surviving purchase-ins."""
+    """Weighted average over the product's surviving purchase-ins and
+    production-ins (both carry real cost)."""
     from ..models import StockMovement
 
-    ins = StockMovement.objects.filter(product=product, kind='in_purchase')
+    ins = StockMovement.objects.filter(product=product, kind__in=('in_purchase', 'in_production'))
     total_qty = Decimal(0)
     total_cost = Decimal(0)
     for movement in ins:

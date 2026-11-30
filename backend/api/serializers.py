@@ -12,6 +12,9 @@ from .models import (
     Cheque, InvoiceSettings, ChatMessage, SocialNetwork, UserModuleAccess,
     Business, FiscalYear, BusinessMembership,
     Product, ProductCategory, Warehouse, StockMovement, PurchaseInvoice, PurchaseLine,
+    BillOfMaterials, BomLine, ProductionOrder, ProductionConsumption,
+    RestaurantTable, PosOrder, PosOrderLine,
+    WorkShift, LeaveRequest, AttendanceRecord,
     InventorySettings, StockTransfer, StockTransferLine, StockCount, StockCountLine,
     EmploymentProfile, PayrollPeriod, PayrollSettings, Payslip,
     TaxSettings, MoadianSubmission, FixedAsset, DepreciationRun, DepreciationLine,
@@ -373,12 +376,17 @@ class ServiceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Service
         fields = [
-            'id', 'business', 'title', 'description', 'has_extra', 'extra_label',
+            'id', 'business', 'title', 'tax_id', 'description', 'has_extra', 'extra_label',
             'default_main_price', 'default_extra_price',
             'default_commission', 'commission_label',
             'is_active', 'created_at'
         ]
         read_only_fields = ['created_at', 'business']
+
+    def validate_tax_id(self, value):
+        if value and (len(value) != 13 or not value.isdigit()):
+            raise serializers.ValidationError('شناسهٔ مالیاتی کالا/خدمت باید ۱۳ رقم باشد.')
+        return value
 
 
 class ServicePackageSerializer(serializers.ModelSerializer):
@@ -1195,7 +1203,7 @@ class ProductSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = [
-            'id', 'business', 'code', 'name', 'unit', 'barcode',
+            'id', 'business', 'code', 'name', 'unit', 'barcode', 'tax_id',
             'average_cost', 'sale_price', 'is_active', 'category',
             'category_name', 'category_path',
             'min_stock', 'reorder_point', 'max_stock',
@@ -1203,6 +1211,11 @@ class ProductSerializer(serializers.ModelSerializer):
             'current_stock', 'stock_value', 'created_at', 'updated_at',
         ]
         read_only_fields = ['business', 'average_cost', 'created_at', 'updated_at']
+
+    def validate_tax_id(self, value):
+        if value and (len(value) != 13 or not value.isdigit()):
+            raise serializers.ValidationError('شناسهٔ مالیاتی کالا/خدمت باید ۱۳ رقم باشد.')
+        return value
 
     def get_category_name(self, obj):
         return obj.category.name if obj.category_id else ''
@@ -1307,6 +1320,238 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
             for line in lines:
                 PurchaseLine.objects.create(purchase=instance, **line)
         return instance
+
+
+# ---------------------------------------------------------------------------
+# Mohaseb ERP — manufacturing (تولید)
+# ---------------------------------------------------------------------------
+
+
+class BomLineSerializer(serializers.ModelSerializer):
+    component_name = serializers.CharField(source='component.name', read_only=True)
+    component_code = serializers.CharField(source='component.code', read_only=True)
+    component_unit = serializers.CharField(source='component.unit', read_only=True)
+
+    class Meta:
+        model = BomLine
+        fields = ['id', 'component', 'component_name', 'component_code', 'component_unit', 'quantity']
+
+
+class BillOfMaterialsSerializer(serializers.ModelSerializer):
+    lines = BomLineSerializer(many=True)
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    product_code = serializers.CharField(source='product.code', read_only=True)
+
+    class Meta:
+        model = BillOfMaterials
+        fields = [
+            'id', 'business', 'product', 'product_name', 'product_code',
+            'is_active', 'note', 'lines', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['business', 'created_at', 'updated_at']
+
+    def validate_lines(self, lines):
+        if not lines:
+            raise serializers.ValidationError('فرمول ساخت باید دست‌کم یک جزء داشته باشد.')
+        return lines
+
+    def create(self, validated_data):
+        lines = validated_data.pop('lines', [])
+        bom = BillOfMaterials.objects.create(**validated_data)
+        for line in lines:
+            BomLine.objects.create(bom=bom, **line)
+        return bom
+
+    def update(self, instance, validated_data):
+        lines = validated_data.pop('lines', None)
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save()
+        if lines is not None:
+            instance.lines.all().delete()
+            for line in lines:
+                BomLine.objects.create(bom=instance, **line)
+        return instance
+
+
+class ProductionConsumptionSerializer(serializers.ModelSerializer):
+    component_name = serializers.CharField(source='component.name', read_only=True)
+    component_code = serializers.CharField(source='component.code', read_only=True)
+    total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProductionConsumption
+        fields = ['id', 'component', 'component_name', 'component_code', 'quantity', 'unit_cost', 'total']
+
+    def get_total(self, obj):
+        return obj.total
+
+
+class ProductionOrderSerializer(serializers.ModelSerializer):
+    consumptions = ProductionConsumptionSerializer(many=True, read_only=True)
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    product_code = serializers.CharField(source='product.code', read_only=True)
+    warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    total_material_cost = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProductionOrder
+        fields = [
+            'id', 'business', 'fiscal_year', 'number', 'product', 'product_name',
+            'product_code', 'bom', 'quantity', 'warehouse', 'warehouse_name',
+            'date', 'status', 'status_display', 'extra_cost',
+            'unit_material_cost', 'total_material_cost', 'consumptions',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'business', 'number', 'status', 'unit_material_cost',
+            'created_at', 'updated_at',
+        ]
+        extra_kwargs = {
+            'fiscal_year': {'required': False}, 'bom': {'required': False},
+            'warehouse': {'required': False},
+        }
+
+    def get_total_material_cost(self, obj):
+        return obj.total_material_cost
+
+
+# ---------------------------------------------------------------------------
+# Mohaseb ERP — restaurant POS (صندوق رستوران)
+# ---------------------------------------------------------------------------
+
+
+class RestaurantTableSerializer(serializers.ModelSerializer):
+    open_order_total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RestaurantTable
+        fields = [
+            'id', 'business', 'name', 'capacity', 'is_active', 'sort_order',
+            'open_order_total', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['business', 'created_at', 'updated_at']
+
+    def get_open_order_total(self, obj):
+        open_order = obj.pos_orders.filter(status='open').first()
+        return open_order.total if open_order else None
+
+
+class PosOrderLineSerializer(serializers.ModelSerializer):
+    total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PosOrderLine
+        fields = ['id', 'service', 'product', 'title', 'quantity', 'unit_price', 'total']
+
+    def get_total(self, obj):
+        return obj.total
+
+
+class PosOrderSerializer(serializers.ModelSerializer):
+    lines = PosOrderLineSerializer(many=True)
+    table_name = serializers.CharField(source='table.name', read_only=True, default='')
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    order_type_display = serializers.CharField(source='get_order_type_display', read_only=True)
+    subtotal = serializers.SerializerMethodField()
+    total = serializers.SerializerMethodField()
+    invoice_number = serializers.CharField(source='invoice.invoice_number', read_only=True, default=None)
+
+    class Meta:
+        model = PosOrder
+        fields = [
+            'id', 'business', 'fiscal_year', 'table', 'table_name',
+            'order_type', 'order_type_display', 'status', 'status_display',
+            'discount', 'note', 'invoice', 'invoice_number',
+            'lines', 'subtotal', 'total', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['business', 'status', 'invoice', 'created_at', 'updated_at']
+        extra_kwargs = {'fiscal_year': {'required': False}, 'table': {'required': False}}
+
+    def get_subtotal(self, obj):
+        return obj.subtotal
+
+    def get_total(self, obj):
+        return obj.total
+
+    def create(self, validated_data):
+        lines = validated_data.pop('lines', [])
+        order = PosOrder.objects.create(**validated_data)
+        for line in lines:
+            PosOrderLine.objects.create(order=order, **line)
+        return order
+
+    def update(self, instance, validated_data):
+        lines = validated_data.pop('lines', None)
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save()
+        if lines is not None:
+            instance.lines.all().delete()
+            for line in lines:
+                PosOrderLine.objects.create(order=instance, **line)
+        return instance
+
+
+# ---------------------------------------------------------------------------
+# Mohaseb ERP — human resources (منابع انسانی)
+# ---------------------------------------------------------------------------
+
+
+class WorkShiftSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkShift
+        fields = [
+            'id', 'business', 'name', 'start_time', 'end_time', 'is_active',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['business', 'created_at', 'updated_at']
+
+
+class LeaveRequestSerializer(serializers.ModelSerializer):
+    staff_name = serializers.CharField(source='staff.name', read_only=True)
+    leave_type_display = serializers.CharField(source='get_leave_type_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    days = serializers.SerializerMethodField()
+
+    class Meta:
+        model = LeaveRequest
+        fields = [
+            'id', 'business', 'staff', 'staff_name', 'leave_type',
+            'leave_type_display', 'start_date', 'end_date', 'days',
+            'status', 'status_display', 'reason', 'decided_by',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['business', 'status', 'decided_by', 'created_at', 'updated_at']
+
+    def get_days(self, obj):
+        return obj.days
+
+    def validate(self, attrs):
+        start = attrs.get('start_date', getattr(self.instance, 'start_date', None))
+        end = attrs.get('end_date', getattr(self.instance, 'end_date', None))
+        if start and end and end < start:
+            raise serializers.ValidationError({'end_date': 'تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.'})
+        return attrs
+
+
+class AttendanceRecordSerializer(serializers.ModelSerializer):
+    staff_name = serializers.CharField(source='staff.name', read_only=True)
+    shift_name = serializers.CharField(source='shift.name', read_only=True, default=None)
+    worked_minutes = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AttendanceRecord
+        fields = [
+            'id', 'business', 'staff', 'staff_name', 'date', 'check_in',
+            'check_out', 'worked_minutes', 'shift', 'shift_name', 'note',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['business', 'created_at', 'updated_at']
+
+    def get_worked_minutes(self, obj):
+        return obj.worked_minutes
 
 
 # ---------------------------------------------------------------------------

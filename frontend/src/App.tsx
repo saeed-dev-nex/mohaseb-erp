@@ -25,6 +25,7 @@ const Invoices = lazy(() => import("./pages/Invoices"));
 const InvoiceForm = lazy(() => import("./pages/InvoiceForm"));
 const InvoiceDetail = lazy(() => import("./pages/InvoiceDetail"));
 const Reports = lazy(() => import("./pages/Reports"));
+const AuditLogPage = lazy(() => import("./pages/AuditLogPage"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Expenses = lazy(() => import("./pages/Expenses"));
 const Cheques = lazy(() => import("./pages/Cheques"));
@@ -34,6 +35,9 @@ const UserPerformancePage = lazy(() => import("./pages/UserPerformancePage"));
 const Chat = lazy(() => import("./pages/Chat"));
 const AccountingPage = lazy(() => import("./pages/AccountingPage"));
 const InventoryPage = lazy(() => import("./pages/InventoryPage"));
+const ProductionPage = lazy(() => import("./pages/ProductionPage"));
+const PosPage = lazy(() => import("./pages/PosPage"));
+const HrPage = lazy(() => import("./pages/HrPage"));
 const PayrollPage = lazy(() => import("./pages/PayrollPage"));
 const TaxPage = lazy(() => import("./pages/TaxPage"));
 const AssetsPage = lazy(() => import("./pages/AssetsPage"));
@@ -218,6 +222,16 @@ function App() {
                 }
               />
 
+              {/* Audit log */}
+              <Route
+                path="audit-log"
+                element={
+                  <ModuleRoute module="reports">
+                    <AuditLogPage />
+                  </ModuleRoute>
+                }
+              />
+
               {/* Expenses */}
               <Route
                 path="expenses"
@@ -258,12 +272,42 @@ function App() {
                 }
               />
 
+              {/* Manufacturing: BOM + production orders */}
+              <Route
+                path="production"
+                element={
+                  <ModuleRoute module="inventory">
+                    <ProductionPage />
+                  </ModuleRoute>
+                }
+              />
+
+              {/* Restaurant POS: tables + open orders */}
+              <Route
+                path="pos"
+                element={
+                  <ModuleRoute module="invoices">
+                    <PosPage />
+                  </ModuleRoute>
+                }
+              />
+
               {/* Personnel & payroll (ERP phase 3) */}
               <Route
                 path="payroll"
                 element={
                   <ModuleRoute module="payroll">
                     <PayrollPage />
+                  </ModuleRoute>
+                }
+              />
+
+              {/* Human resources: leave, attendance, shifts */}
+              <Route
+                path="hr"
+                element={
+                  <ModuleRoute module="payroll">
+                    <HrPage />
                   </ModuleRoute>
                 }
               />

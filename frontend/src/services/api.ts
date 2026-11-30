@@ -425,6 +425,16 @@ export const businessesAPI = {
     api.get<FiscalYear[]>(`businesses/${businessId}/fiscal-years/`),
   addFiscalYear: (businessId: number, data: Partial<FiscalYear>) =>
     api.post<FiscalYear>(`businesses/${businessId}/fiscal-years/`, data),
+  closeFiscalYear: (businessId: number, yearId: number) =>
+    api.post<FiscalYear & { closing_entry: number | null; net_profit: number }>(
+      `businesses/${businessId}/fiscal-years/${yearId}/close/`,
+      {},
+    ),
+  reopenFiscalYear: (businessId: number, yearId: number) =>
+    api.post<FiscalYear & { removed_closing_entries: number }>(
+      `businesses/${businessId}/fiscal-years/${yearId}/reopen/`,
+      {},
+    ),
   applyChart: (businessId: number) =>
     api.post<{ created: number; existing: number }>(
       `businesses/${businessId}/apply-chart/`,
@@ -580,6 +590,39 @@ export interface TrialBalanceRow {
   balance_credit: number;
 }
 
+export interface StatementRow {
+  account: number | null;
+  code: string;
+  title: string;
+  amount: number;
+}
+
+export interface StatementSection {
+  code: string;
+  title: string;
+  rows: StatementRow[];
+  total: number;
+}
+
+export interface IncomeStatement {
+  income_sections: StatementSection[];
+  total_income: number;
+  expense_sections: StatementSection[];
+  total_expenses: number;
+  net_profit: number;
+}
+
+export interface BalanceSheet {
+  asset_sections: StatementSection[];
+  total_assets: number;
+  liability_sections: StatementSection[];
+  total_liabilities: number;
+  equity_sections: StatementSection[];
+  current_period_profit: number;
+  total_equity: number;
+  is_balanced: boolean;
+}
+
 export const accountingAPI = {
   accounts: () => api.get<Account[]>("accounts/"),
   createAccount: (data: Partial<Account>) =>
@@ -610,6 +653,14 @@ export const accountingAPI = {
     }>("accounting/trial-balance/", {
       params: fiscalYear ? { fiscal_year: fiscalYear } : {},
     }),
+  incomeStatement: (fiscalYear?: number) =>
+    api.get<IncomeStatement>("accounting/income-statement/", {
+      params: fiscalYear ? { fiscal_year: fiscalYear } : {},
+    }),
+  balanceSheet: (fiscalYear?: number) =>
+    api.get<BalanceSheet>("accounting/balance-sheet/", {
+      params: fiscalYear ? { fiscal_year: fiscalYear } : {},
+    }),
   ledger: (account: number, fiscalYear?: number) =>
     api.get("accounting/ledger/", {
       params: { account, ...(fiscalYear ? { fiscal_year: fiscalYear } : {}) },
@@ -632,6 +683,7 @@ export interface Product {
   name: string;
   unit: string;
   barcode: string;
+  tax_id: string;
   average_cost: number;
   sale_price: number;
   is_active: boolean;
@@ -836,6 +888,190 @@ export const inventoryAPI = {
   inventorySettings: () => api.get<InventorySettings>("inventory/settings/"),
   updateInventorySettings: (data: Partial<InventorySettings>) =>
     api.put<InventorySettings>("inventory/settings/", data),
+};
+
+// ---- Manufacturing (تولید) ----
+export interface BomLine {
+  id?: number;
+  component: number;
+  component_name?: string;
+  component_code?: string;
+  component_unit?: string;
+  quantity: number | string;
+}
+
+export interface BillOfMaterials {
+  id: number;
+  business: number;
+  product: number;
+  product_name: string;
+  product_code: string;
+  is_active: boolean;
+  note: string;
+  lines: BomLine[];
+}
+
+export interface ProductionConsumption {
+  id: number;
+  component: number;
+  component_name: string;
+  component_code: string;
+  quantity: number;
+  unit_cost: number;
+  total: number;
+}
+
+export interface ProductionOrder {
+  id: number;
+  business: number;
+  fiscal_year: number;
+  number: number;
+  product: number;
+  product_name: string;
+  product_code: string;
+  bom: number | null;
+  quantity: number;
+  warehouse: number;
+  warehouse_name: string;
+  date: string;
+  status: "draft" | "completed" | "cancelled";
+  status_display: string;
+  extra_cost: number;
+  unit_material_cost: number;
+  total_material_cost: number;
+  consumptions: ProductionConsumption[];
+}
+
+export const productionAPI = {
+  boms: () => api.get<BillOfMaterials[]>("boms/"),
+  createBom: (data: Payload) => api.post<BillOfMaterials>("boms/", data),
+  updateBom: (id: number, data: Payload) =>
+    api.put<BillOfMaterials>(`boms/${id}/`, data),
+  deleteBom: (id: number) => api.delete(`boms/${id}/`),
+  orders: () => api.get<{ results: ProductionOrder[] }>("production-orders/"),
+  createOrder: (data: Payload) =>
+    api.post<ProductionOrder>("production-orders/", data),
+  deleteOrder: (id: number) => api.delete(`production-orders/${id}/`),
+  completeOrder: (id: number) =>
+    api.post<ProductionOrder>(`production-orders/${id}/complete/`, {}),
+  cancelOrder: (id: number) =>
+    api.post<ProductionOrder>(`production-orders/${id}/cancel/`, {}),
+};
+
+// ---- Restaurant POS (صندوق رستوران) ----
+export interface RestaurantTable {
+  id: number;
+  business: number;
+  name: string;
+  capacity: number;
+  is_active: boolean;
+  sort_order: number;
+  open_order_total: number | null;
+}
+
+export interface PosOrderLine {
+  id?: number;
+  service?: number | null;
+  product?: number | null;
+  title: string;
+  quantity: number;
+  unit_price: number;
+  total?: number;
+}
+
+export interface PosOrder {
+  id: number;
+  business: number;
+  fiscal_year: number;
+  table: number | null;
+  table_name: string;
+  order_type: "dine_in" | "takeaway" | "delivery";
+  order_type_display: string;
+  status: "open" | "paid" | "cancelled";
+  status_display: string;
+  discount: number;
+  note: string;
+  invoice: number | null;
+  invoice_number: string | null;
+  lines: PosOrderLine[];
+  subtotal: number;
+  total: number;
+  created_at: string;
+}
+
+export const posAPI = {
+  tables: () => api.get<RestaurantTable[]>("pos-tables/"),
+  createTable: (data: Payload) =>
+    api.post<RestaurantTable>("pos-tables/", data),
+  deleteTable: (id: number) => api.delete(`pos-tables/${id}/`),
+  openOrders: () =>
+    api.get<{ results: PosOrder[] }>("pos-orders/", {
+      params: { status: "open" },
+    }),
+  createOrder: (data: Payload) => api.post<PosOrder>("pos-orders/", data),
+  updateOrder: (id: number, data: Payload) =>
+    api.put<PosOrder>(`pos-orders/${id}/`, data),
+  payOrder: (id: number) => api.post<PosOrder>(`pos-orders/${id}/pay/`, {}),
+  cancelOrder: (id: number) =>
+    api.post<PosOrder>(`pos-orders/${id}/cancel/`, {}),
+};
+
+// ---- Human resources (منابع انسانی) ----
+export interface WorkShift {
+  id: number;
+  business: number;
+  name: string;
+  start_time: string;
+  end_time: string;
+  is_active: boolean;
+}
+
+export interface LeaveRequest {
+  id: number;
+  business: number;
+  staff: number;
+  staff_name: string;
+  leave_type: "annual" | "sick" | "unpaid" | "other";
+  leave_type_display: string;
+  start_date: string;
+  end_date: string;
+  days: number;
+  status: "pending" | "approved" | "rejected";
+  status_display: string;
+  reason: string;
+}
+
+export interface AttendanceRecord {
+  id: number;
+  business: number;
+  staff: number;
+  staff_name: string;
+  date: string;
+  check_in: string | null;
+  check_out: string | null;
+  worked_minutes: number | null;
+  shift: number | null;
+  shift_name: string | null;
+  note: string;
+}
+
+export const hrAPI = {
+  shifts: () => api.get<WorkShift[]>("hr/shifts/"),
+  createShift: (data: Payload) => api.post<WorkShift>("hr/shifts/", data),
+  deleteShift: (id: number) => api.delete(`hr/shifts/${id}/`),
+  leaveRequests: () =>
+    api.get<{ results: LeaveRequest[] }>("hr/leave-requests/"),
+  createLeave: (data: Payload) =>
+    api.post<LeaveRequest>("hr/leave-requests/", data),
+  approveLeave: (id: number) =>
+    api.post<LeaveRequest>(`hr/leave-requests/${id}/approve/`, {}),
+  rejectLeave: (id: number) =>
+    api.post<LeaveRequest>(`hr/leave-requests/${id}/reject/`, {}),
+  deleteLeave: (id: number) => api.delete(`hr/leave-requests/${id}/`),
+  attendance: () => api.get<{ results: AttendanceRecord[] }>("hr/attendance/"),
+  createAttendance: (data: Payload) =>
+    api.post<AttendanceRecord>("hr/attendance/", data),
+  deleteAttendance: (id: number) => api.delete(`hr/attendance/${id}/`),
 };
 
 // ---- Personnel & payroll (ERP phase 3) ----
@@ -1089,6 +1325,11 @@ export const taxAPI = {
       responseType: "blob",
     }),
   submissions: () => api.get("moadian-submissions/"),
+  exportExcel: (status = "queued") =>
+    api.get("moadian-submissions/export-excel/", {
+      params: { status },
+      responseType: "blob",
+    }),
   queue: (invoice: number) =>
     api.post<MoadianSubmission>("moadian-submissions/queue/", { invoice }),
   markSent: (id: number, data: Payload = {}) =>

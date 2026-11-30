@@ -1,6 +1,6 @@
 {
   "name": "mohaseb-frontend",
-  "version": "3.0.1",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

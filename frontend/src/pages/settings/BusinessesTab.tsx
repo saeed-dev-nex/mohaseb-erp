@@ -178,6 +178,54 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
     }
   };
 
+  const closeYear = async (year: FiscalYear) => {
+    if (!selected) return;
+    if (
+      !window.confirm(
+        `سال مالی «${year.title}» بسته شود؟ حساب‌های درآمد و هزینه با یک سند اختتامیه به سود انباشته منتقل و سال قفل می‌شود؛ بعداً می‌توانید آن را بازگشایی کنید.`,
+      )
+    )
+      return;
+    setError("");
+    setNotice("");
+    try {
+      const { data } = await businessesAPI.closeFiscalYear(
+        selected.id,
+        year.id,
+      );
+      const { data: fresh } = await businessesAPI.fiscalYears(selected.id);
+      setYears(fresh);
+      await refreshProvider();
+      setNotice(
+        data.closing_entry
+          ? `سال مالی «${year.title}» بسته شد؛ سود دوره ${new Intl.NumberFormat("fa-IR").format(Number(data.net_profit) || 0)} به سود انباشته منتقل شد.`
+          : `سال مالی «${year.title}» بسته شد (سند سود و زیانی نداشت).`,
+      );
+    } catch {
+      setError("بستن سال مالی انجام نشد.");
+    }
+  };
+
+  const reopenYear = async (year: FiscalYear) => {
+    if (!selected) return;
+    if (
+      !window.confirm(
+        `سال مالی «${year.title}» بازگشایی شود؟ سند اختتامیه حذف و امکان ثبت سند دوباره فعال می‌شود.`,
+      )
+    )
+      return;
+    setError("");
+    setNotice("");
+    try {
+      await businessesAPI.reopenFiscalYear(selected.id, year.id);
+      const { data: fresh } = await businessesAPI.fiscalYears(selected.id);
+      setYears(fresh);
+      setNotice(`سال مالی «${year.title}» بازگشایی شد.`);
+    } catch {
+      setError("بازگشایی سال مالی انجام نشد.");
+    }
+  };
+
   const applyCatalog = async () => {
     if (!selected) return;
     setCatalogMsg("");
@@ -518,7 +566,7 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
               {years.map((year) => (
                 <div
                   key={year.id}
-                  className="flex items-center justify-between bg-slate-700/30 rounded-xl px-4 py-2.5 text-sm"
+                  className="flex items-center justify-between gap-3 bg-slate-700/30 rounded-xl px-4 py-2.5 text-sm"
                 >
                   <span className="text-white">{year.title}</span>
                   <span className="text-slate-400 text-xs">
@@ -526,6 +574,21 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
                     {year.is_current && " · جاری"}
                     {year.is_closed && " · بسته"}
                   </span>
+                  {year.is_closed ? (
+                    <button
+                      onClick={() => reopenYear(year)}
+                      className="px-3 py-1.5 bg-amber-600/20 border border-amber-500/30 hover:bg-amber-600/30 text-amber-300 text-xs rounded-lg transition-all"
+                    >
+                      بازگشایی
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => closeYear(year)}
+                      className="px-3 py-1.5 bg-slate-600/40 border border-slate-500/30 hover:bg-slate-600/60 text-slate-200 text-xs rounded-lg transition-all"
+                    >
+                      بستن سال مالی
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

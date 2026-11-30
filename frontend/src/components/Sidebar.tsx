@@ -15,6 +15,7 @@ type NavItem = {
   icon: string;
   exact?: boolean;
   module?: ModuleName;
+  restaurantOnly?: boolean;
 };
 
 type NavGroup = {
@@ -32,12 +33,25 @@ const BASE_NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/invoices", label: "فاکتورها", icon: "🧾", module: "invoices" },
       {
+        to: "/pos",
+        label: "صندوق رستوران",
+        icon: "🍽️",
+        module: "invoices",
+        restaurantOnly: true,
+      },
+      {
         to: "/invoices/new",
         label: "فاکتور جدید",
         icon: "➕",
         module: "invoices",
       },
       { to: "/reports", label: "گزارشات", icon: "📈", module: "reports" },
+      {
+        to: "/audit-log",
+        label: "سابقهٔ تغییرات",
+        icon: "🕘",
+        module: "reports",
+      },
     ],
   },
   {
@@ -58,9 +72,21 @@ const BASE_NAV_GROUPS: NavGroup[] = [
         module: "inventory",
       },
       {
+        to: "/production",
+        label: "تولید",
+        icon: "🏭",
+        module: "inventory",
+      },
+      {
         to: "/payroll",
         label: "حقوق و دستمزد",
         icon: "💵",
+        module: "payroll",
+      },
+      {
+        to: "/hr",
+        label: "منابع انسانی",
+        icon: "🧑‍💼",
         module: "payroll",
       },
       {
@@ -206,6 +232,11 @@ const Sidebar = ({
     .map((group) => ({
       ...group,
       items: group.items
+        .filter(
+          (item) =>
+            !item.restaurantOnly ||
+            currentBusiness?.template_key === "restaurant",
+        )
         .filter((item) =>
           item.to === "/users"
             ? canManageUsers

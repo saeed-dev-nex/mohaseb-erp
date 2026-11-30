@@ -28,6 +28,7 @@ const fmt = (n: number | string | null | undefined) =>
 type ServiceRow = {
   id: number;
   title: string;
+  tax_id?: string;
   description?: string | null;
   has_extra?: boolean;
   extra_label?: string | null;
@@ -40,6 +41,7 @@ type ServiceRow = {
 
 type ServiceFormData = {
   title: string;
+  tax_id: string;
   description: string;
   has_extra: boolean;
   extra_label: string;
@@ -54,6 +56,7 @@ type ServiceFormState = ServiceFormData & { id?: number };
 
 const emptyForm: ServiceFormData = {
   title: "",
+  tax_id: "",
   description: "",
   has_extra: false,
   extra_label: "",
@@ -134,6 +137,18 @@ const ServiceModal = ({
             value={form.title}
             onChange={(e) => set("title", toPersianKeyboard(e.target.value))}
             placeholder={`عنوان ${itemLabel}`}
+          />
+        </F>
+        <F label="شناسهٔ مالیاتی کالا/خدمت (۱۳ رقمی)">
+          <input
+            className={inp}
+            value={form.tax_id || ""}
+            onChange={(e) =>
+              set("tax_id", e.target.value.replace(/[^0-9]/g, "").slice(0, 13))
+            }
+            placeholder="مثلاً ۲۸۰۰۰۰۰۰۰۰۰۰۱"
+            inputMode="numeric"
+            dir="ltr"
           />
         </F>
         <F label="توضیحات">

@@ -125,6 +125,20 @@ export default function TaxPage() {
     }
   };
 
+  const downloadMoadianExcel = async () => {
+    try {
+      const res = await taxAPI.exportExcel("queued");
+      const url = URL.createObjectURL(res.data as Blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "moadian-export.xlsx";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setMessage("خطا در دریافت فایل اکسل مؤدیان");
+    }
+  };
+
   if (!current) {
     return (
       <EmptyState
@@ -337,10 +351,20 @@ export default function TaxPage() {
       {tab === "moadian" && (
         <Section title="صف ارسال به سامانهٔ مؤدیان" icon="📤">
           <p className="text-xs text-slate-500 mb-4">
-            اتصال زنده به سامانهٔ مؤدیان نیازمند انتخاب سرویس‌دهنده و کلید
-            امضاست و هنوز فعال نیست؛ اینجا فاکتورها در صف قرار می‌گیرند و وضعیت
-            ارسال (شناسهٔ یکتا و پاسخ سامانه) دستی ثبت می‌شود.
+            ارسال دستی است: فاکتورها اینجا در صف قرار می‌گیرند، با دکمهٔ زیر
+            خروجی اکسل گروهی (با مبالغ ریالی و آمادهٔ ورود گروهی) گرفته می‌شود و
+            مسئول حسابداری آن‌ها را در کارپوشهٔ سامانهٔ مؤدیان ثبت می‌کند؛ بعد
+            نتیجه و شناسهٔ یکتای صادرشده از سامانه همین‌جا ثبت می‌شود.
           </p>
+          <div className="mb-5">
+            <Button
+              type="button"
+              variant="primary"
+              onClick={downloadMoadianExcel}
+            >
+              دانلود اکسل گروهی صورتحساب‌های در صف
+            </Button>
+          </div>
           <div className="space-y-2 mb-5">
             {submissions.map((sub) => (
               <div

@@ -26,8 +26,8 @@ from ..serializers import (
     MoadianSubmissionSerializer, TaxSettingsSerializer,
 )
 from ..services.tax import (
-    delete_depreciation_run, get_tax_settings, run_depreciation,
-    seasonal_report, vat_report,
+    build_moadian_excel, delete_depreciation_run, get_tax_settings,
+    run_depreciation, seasonal_report, vat_report,
 )
 from .accounting import _require_business, _require_write
 
@@ -133,6 +133,35 @@ class MoadianSubmissionViewSet(viewsets.ModelViewSet):
         return Response(
             self.get_serializer(submission).data, status=status.HTTP_201_CREATED,
         )
+
+    @action(detail=False, methods=['get'], url_path='export-excel')
+    def export_excel(self, request):
+        """Bulk Excel of the queue for manual registration in the portal.
+
+        Defaults to the queued submissions — the accountant's actual
+        work list; ``?status=sent|failed|all`` widens the export.
+        """
+        business = _require_business(request)
+        status_filter = request.query_params.get('status', 'queued')
+        submissions = (
+            business.moadian_submissions
+            .select_related('invoice__customer')
+            .prefetch_related('invoice__items__product')
+            .order_by('created_at')
+        )
+        if status_filter in ('queued', 'sent', 'failed'):
+            submissions = submissions.filter(status=status_filter)
+        elif status_filter != 'all':
+            submissions = submissions.filter(status='queued')
+        response = HttpResponse(
+            build_moadian_excel(business, submissions),
+            content_type=(
+                'application/vnd.openxmlformats-officedocument.'
+                'spreadsheetml.sheet'
+            ),
+        )
+        response['Content-Disposition'] = 'attachment; filename="moadian-export.xlsx"'
+        return response
 
     @action(detail=True, methods=['post'], url_path='mark-sent')
     def mark_sent(self, request, pk=None):

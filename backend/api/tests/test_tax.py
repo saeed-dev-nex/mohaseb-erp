@@ -9,7 +9,8 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from api.models import (
-    Business, Customer, FixedAsset, Invoice, JournalEntry, Product,
+    Business, Customer, FixedAsset, Invoice, InvoiceItem, JournalEntry,
+    Product, Service,
 )
 
 
@@ -122,6 +123,121 @@ class TaxAndAssetsTests(TestCase):
         )
         self.assertEqual(sent.data['status'], 'sent')
         self.assertIsNotNone(sent.data['submitted_at'])
+
+    def test_moadian_excel_export(self):
+        import io
+
+        from openpyxl import load_workbook
+
+        invoice = self._invoice(2_000_000)
+        service = Service.objects.create(
+            business=self.business, title='خدمت مالیاتی',
+        )
+        InvoiceItem.objects.create(
+            invoice=invoice, service=service, quantity=2,
+            main_price=Decimal(1_000_000),
+        )
+        queued = self.client.post(
+            '/api/moadian-submissions/queue/', {'invoice': invoice.id},
+            format='json', **self.headers,
+        )
+        assert queued.status_code == 201, queued.content
+
+        response = self.client.get(
+            '/api/moadian-submissions/export-excel/', **self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        workbook = load_workbook(io.BytesIO(response.content))
+        self.assertIn('راهنما', workbook.sheetnames)
+        rows = list(workbook['صورتحساب‌ها'].iter_rows(values_only=True))
+        self.assertEqual(rows[0][0], 'سریال صورتحساب')
+        self.assertEqual(len(rows), 2)
+        row = rows[1]
+        self.assertEqual(row[0], invoice.invoice_number)
+        self.assertEqual(row[1], '1405/01/21')
+        self.assertEqual(row[2], 'نوع اول')
+        self.assertEqual(row[7], 'مشتری الف')
+        self.assertEqual(row[9], '1234567890')
+        self.assertEqual(row[11], 'خدمت مالیاتی')
+        self.assertEqual(row[14], 2)
+        # Stored Toman → exported Rial (×10).
+        self.assertEqual(row[15], 10_000_000)
+        self.assertEqual(row[16], 20_000_000)
+        self.assertEqual(row[18], 2_000_000)
+        self.assertEqual(row[20], 22_000_000)
+        self.assertEqual(row[21], 'نقدی')
+
+        # Once sent, the invoice leaves the default (queued) export
+        # but stays available with ?status=all.
+        self.client.post(
+            f"/api/moadian-submissions/{queued.data['id']}/mark-sent/", {},
+            format='json', **self.headers,
+        )
+        response = self.client.get(
+            '/api/moadian-submissions/export-excel/', **self.headers,
+        )
+        rows = list(
+            load_workbook(io.BytesIO(response.content))['صورتحساب‌ها']
+            .iter_rows(values_only=True)
+        )
+        self.assertEqual(len(rows), 1)
+        response = self.client.get(
+            '/api/moadian-submissions/export-excel/?status=all',
+            **self.headers,
+        )
+        rows = list(
+            load_workbook(io.BytesIO(response.content))['صورتحساب‌ها']
+            .iter_rows(values_only=True)
+        )
+        self.assertEqual(len(rows), 2)
+
+    def test_moadian_excel_uses_catalog_tax_ids(self):
+        import io
+
+        from openpyxl import load_workbook
+
+        from api.serializers import ProductSerializer, ServiceSerializer
+
+        for serializer_class in (ProductSerializer, ServiceSerializer):
+            bad = serializer_class(data={'tax_id': '12345'})
+            self.assertFalse(bad.is_valid())
+            self.assertIn('tax_id', bad.errors)
+
+        service = Service.objects.create(
+            business=self.business, title='خدمت با شناسه',
+            tax_id='2800000000001',
+        )
+        product = Product.objects.create(
+            business=self.business, code='P-TAX', name='کالای با شناسه',
+            tax_id='2900000000002',
+        )
+        service_invoice = self._invoice(1_000_000)
+        InvoiceItem.objects.create(
+            invoice=service_invoice, service=service, quantity=1,
+            main_price=Decimal(1_000_000),
+        )
+        product_invoice = self._invoice(500_000)
+        InvoiceItem.objects.create(
+            invoice=product_invoice, product=product, quantity=1,
+            main_price=Decimal(500_000),
+        )
+        for invoice in (service_invoice, product_invoice):
+            queued = self.client.post(
+                '/api/moadian-submissions/queue/', {'invoice': invoice.id},
+                format='json', **self.headers,
+            )
+            assert queued.status_code == 201, queued.content
+        response = self.client.get(
+            '/api/moadian-submissions/export-excel/', **self.headers,
+        )
+        rows = list(
+            load_workbook(io.BytesIO(response.content))['صورتحساب‌ها']
+            .iter_rows(values_only=True)
+        )
+        self.assertEqual(len(rows), 3)
+        by_title = {row[11]: row for row in rows[1:]}
+        self.assertEqual(by_title['خدمت با شناسه'][12], '2800000000001')
+        self.assertEqual(by_title['کالای با شناسه'][12], '2900000000002')
 
     def _asset(self, **overrides):
         payload = {

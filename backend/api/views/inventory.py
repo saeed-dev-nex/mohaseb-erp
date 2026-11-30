@@ -35,7 +35,7 @@ from ..services.inventory import (
 )
 from .accounting import _require_business, _require_write
 
-IN_KINDS = ('in_purchase', 'in_return', 'in_adjust', 'in_transfer')
+IN_KINDS = ('in_purchase', 'in_return', 'in_adjust', 'in_transfer', 'in_production')
 
 
 class WarehouseViewSet(viewsets.ModelViewSet):

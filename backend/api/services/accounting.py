@@ -126,6 +126,240 @@ def account_by_code(business, code):
     return account
 
 
+# --- Financial statements (صورت‌های مالی) ---------------------------------
+#
+# Amounts are signed by the account's top-level chart group, not by the
+# account's own nature, so contra accounts net correctly inside their
+# section: accumulated depreciation (credit, group ۱) subtracts from
+# assets, owner's drawings (debit, group ۳) subtract from equity, and
+# sales returns (debit, group ۴) subtract from income.
+
+_GROUP_SIGNS = {
+    '1': +1,  # دارایی‌ها: debit − credit
+    '2': -1,  # بدهی‌ها: credit − debit
+    '3': -1,  # حقوق مالکانه: credit − debit
+    '4': -1,  # درآمدها: credit − debit
+    '5': +1,  # هزینه‌ها: debit − credit
+}
+
+
+def _posted_account_totals(business, fiscal_year):
+    """Per-account debit/credit sums over POSTED entries (accounts with movement)."""
+    from ..models import JournalLine
+
+    aggregates = (
+        JournalLine.objects.filter(
+            entry__business=business,
+            entry__fiscal_year=fiscal_year,
+            entry__status='posted',
+        )
+        .values('account_id', 'account__code', 'account__title')
+        .annotate(total_debit=Sum('debit'), total_credit=Sum('credit'))
+        .order_by('account__code')
+    )
+    return [
+        {
+            'account': row['account_id'],
+            'code': row['account__code'],
+            'title': row['account__title'],
+            'total_debit': row['total_debit'] or Decimal(0),
+            'total_credit': row['total_credit'] or Decimal(0),
+        }
+        for row in aggregates
+    ]
+
+
+def _sections_for_group(business, totals, group):
+    """Bucket one chart group's signed balances into کل (level-۲) sections."""
+    from ..models import Account
+
+    sign = _GROUP_SIGNS[group]
+    section_codes = sorted({row['code'][:2] for row in totals if row['code'].startswith(group)})
+    titles = {
+        account.code: account.title
+        for account in Account.objects.filter(business=business, code__in=section_codes)
+    }
+    sections = []
+    for section_code in section_codes:
+        rows = [
+            {
+                'account': row['account'],
+                'code': row['code'],
+                'title': row['title'],
+                'amount': sign * (row['total_debit'] - row['total_credit']),
+            }
+            for row in totals
+            if row['code'].startswith(section_code)
+        ]
+        sections.append({
+            'code': section_code,
+            'title': titles.get(section_code, section_code),
+            'rows': rows,
+            'total': sum((row['amount'] for row in rows), Decimal(0)),
+        })
+    return sections
+
+
+def income_statement(business, fiscal_year):
+    """صورت سود و زیان: income (group ۴) vs expenses (group ۵), posted only."""
+    totals = _posted_account_totals(business, fiscal_year)
+    income_sections = _sections_for_group(business, totals, '4')
+    expense_sections = _sections_for_group(business, totals, '5')
+    total_income = sum((section['total'] for section in income_sections), Decimal(0))
+    total_expenses = sum((section['total'] for section in expense_sections), Decimal(0))
+    return {
+        'business': business.id,
+        'fiscal_year': fiscal_year.id,
+        'income_sections': income_sections,
+        'total_income': total_income,
+        'expense_sections': expense_sections,
+        'total_expenses': total_expenses,
+        'net_profit': total_income - total_expenses,
+    }
+
+
+def balance_sheet(business, fiscal_year):
+    """ترازنامه: assets (۱) = liabilities (۲) + equity (۳) + current profit.
+
+    The current period's profit from the income statement is carried
+    into equity as its own row, so a correct ledger always balances.
+    """
+    totals = _posted_account_totals(business, fiscal_year)
+    asset_sections = _sections_for_group(business, totals, '1')
+    liability_sections = _sections_for_group(business, totals, '2')
+    equity_sections = _sections_for_group(business, totals, '3')
+    net_profit = income_statement(business, fiscal_year)['net_profit']
+
+    profit_row = {
+        'account': None,
+        'code': '',
+        'title': 'سود (زیان) دورهٔ جاری',
+        'amount': net_profit,
+    }
+    for section in equity_sections:
+        if section['code'] == '31':
+            section['rows'].append(profit_row)
+            section['total'] += net_profit
+            break
+    else:
+        equity_sections.append({
+            'code': '31',
+            'title': 'سرمایه و اندوخته‌ها',
+            'rows': [profit_row],
+            'total': net_profit,
+        })
+        equity_sections.sort(key=lambda section: section['code'])
+
+    total_assets = sum((section['total'] for section in asset_sections), Decimal(0))
+    total_liabilities = sum((section['total'] for section in liability_sections), Decimal(0))
+    total_equity = sum((section['total'] for section in equity_sections), Decimal(0))
+    return {
+        'business': business.id,
+        'fiscal_year': fiscal_year.id,
+        'asset_sections': asset_sections,
+        'total_assets': total_assets,
+        'liability_sections': liability_sections,
+        'total_liabilities': total_liabilities,
+        'equity_sections': equity_sections,
+        'current_period_profit': net_profit,
+        'total_equity': total_equity,
+        'is_balanced': total_assets == total_liabilities + total_equity,
+    }
+
+
+# --- Fiscal-year closing (بستن سال مالی) -----------------------------------
+
+CLOSING_REFERENCE = 'fiscal-year-closing'
+RETAINED_EARNINGS_CODE = '3102'
+
+
+def close_fiscal_year(business, fiscal_year):
+    """Close a fiscal year: zero income/expense accounts into retained
+    earnings (۳۱۰۲) with one posted closing entry, then lock the year.
+
+    Returns {'closing_entry', 'net_profit'}; the closing entry is None
+    when the year has no income/expense movement. Raises ValueError
+    when the year is already closed.
+    """
+    from django.db import transaction
+
+    if fiscal_year.business_id != business.id:
+        raise ValueError('سال مالی متعلق به این کسب‌وکار نیست.')
+    if fiscal_year.is_closed:
+        raise ValueError('این سال مالی قبلاً بسته شده است.')
+
+    with transaction.atomic():
+        totals = _posted_account_totals(business, fiscal_year)
+        lines_spec = []
+        net_profit = Decimal(0)
+        for row in totals:
+            group = row['code'][0]
+            if group not in ('4', '5'):
+                continue
+            amount = _GROUP_SIGNS[group] * (row['total_debit'] - row['total_credit'])
+            if amount == 0:
+                continue
+            if group == '4':  # income: debit it back to zero
+                debit, credit = (amount, Decimal(0)) if amount > 0 else (Decimal(0), -amount)
+                net_profit += amount
+            else:  # expense: credit it back to zero
+                debit, credit = (Decimal(0), amount) if amount > 0 else (-amount, Decimal(0))
+                net_profit -= amount
+            lines_spec.append((row['code'], debit, credit, None, 'بستن حساب‌های سود و زیانی'))
+
+        closing_entry = None
+        if lines_spec:
+            total_debit = sum(spec[1] for spec in lines_spec)
+            total_credit = sum(spec[2] for spec in lines_spec)
+            diff = total_debit - total_credit
+            if diff > 0:
+                lines_spec.append((RETAINED_EARNINGS_CODE, Decimal(0), diff, None, 'انتقال سود دوره به سود انباشته'))
+            elif diff < 0:
+                lines_spec.append((RETAINED_EARNINGS_CODE, -diff, Decimal(0), None, 'انتقال زیان دوره به سود انباشته'))
+            closing_entry = create_posted_entry(
+                business, fiscal_year.end_date, 'سند بستن سال مالی',
+                lines_spec, reference=CLOSING_REFERENCE,
+            )
+
+        was_current = fiscal_year.is_current
+        fiscal_year.is_closed = True
+        fiscal_year.is_current = False
+        fiscal_year.save(update_fields=['is_closed', 'is_current'])
+        if was_current:
+            next_year = (
+                business.fiscal_years.filter(start_date__gt=fiscal_year.end_date, is_closed=False)
+                .order_by('start_date')
+                .first()
+            )
+            if next_year is not None:
+                next_year.is_current = True
+                next_year.save(update_fields=['is_current'])
+
+    return {'closing_entry': closing_entry, 'net_profit': net_profit}
+
+
+def reopen_fiscal_year(business, fiscal_year):
+    """Reopen a closed year: remove its closing entry and unlock it."""
+    from django.db import transaction
+
+    from ..models import JournalEntry
+
+    if fiscal_year.business_id != business.id:
+        raise ValueError('سال مالی متعلق به این کسب‌وکار نیست.')
+    if not fiscal_year.is_closed:
+        raise ValueError('این سال مالی بسته نیست.')
+
+    with transaction.atomic():
+        closing_entries = JournalEntry.objects.filter(
+            business=business, fiscal_year=fiscal_year, reference=CLOSING_REFERENCE,
+        )
+        removed = closing_entries.count()
+        closing_entries.delete()
+        fiscal_year.is_closed = False
+        fiscal_year.save(update_fields=['is_closed'])
+    return {'removed_closing_entries': removed}
+
+
 def retry_on_number_conflict(factory, attempts=3):
     """Run ``factory()`` retrying the Max+1 numbering race.
 
@@ -171,6 +405,8 @@ def create_posted_entry(business, date, description, lines_spec, reference=''):
     ).first() or business.current_fiscal_year
     if fiscal_year is None:
         raise ValueError('سال مالی برای ثبت سند یافت نشد.')
+    if fiscal_year.is_closed:
+        raise ValueError('سال مالی بسته شده است و سند خودکار در آن ثبت نمی‌شود.')
     def _create():
         last = (
             JournalEntry.objects.filter(business=business, fiscal_year=fiscal_year)

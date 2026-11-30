@@ -23,7 +23,11 @@ from ..serializers import (
     BusinessMembershipSerializer, BusinessSerializer, FiscalYearSerializer,
 )
 from ..services.business_setup import create_default_fiscal_year, seed_template_catalog, seed_template_categories
-from ..services.accounting import seed_standard_chart
+from ..services.accounting import (
+    close_fiscal_year as close_fiscal_year_service,
+    reopen_fiscal_year as reopen_fiscal_year_service,
+    seed_standard_chart,
+)
 from ..services.legacy_import import import_legacy_backup
 from ..services.inventory import get_default_warehouse
 
@@ -161,6 +165,43 @@ class BusinessViewSet(viewsets.ModelViewSet):
         if year.is_current:
             business.fiscal_years.exclude(id=year.id).update(is_current=False)
         return Response(FiscalYearSerializer(year).data, status=status.HTTP_201_CREATED)
+
+    def _fiscal_year_or_404(self, business, year_id):
+        year = business.fiscal_years.filter(id=year_id).first()
+        if year is None:
+            raise ValidationError({'fiscal_year': 'سال مالی یافت نشد.'})
+        return year
+
+    @action(detail=True, methods=['post'], url_path=r'fiscal-years/(?P<year_id>[0-9]+)/close')
+    def fiscal_year_close(self, request, pk=None, year_id=None):
+        business = self.get_object()
+        self._require_manage(business)
+        year = self._fiscal_year_or_404(business, year_id)
+        try:
+            result = close_fiscal_year_service(business, year)
+        except ValueError as error:
+            raise ValidationError({'fiscal_year': str(error)})
+        year.refresh_from_db()
+        return Response({
+            **FiscalYearSerializer(year).data,
+            'closing_entry': result['closing_entry'].id if result['closing_entry'] else None,
+            'net_profit': result['net_profit'],
+        })
+
+    @action(detail=True, methods=['post'], url_path=r'fiscal-years/(?P<year_id>[0-9]+)/reopen')
+    def fiscal_year_reopen(self, request, pk=None, year_id=None):
+        business = self.get_object()
+        self._require_manage(business)
+        year = self._fiscal_year_or_404(business, year_id)
+        try:
+            result = reopen_fiscal_year_service(business, year)
+        except ValueError as error:
+            raise ValidationError({'fiscal_year': str(error)})
+        year.refresh_from_db()
+        return Response({
+            **FiscalYearSerializer(year).data,
+            'removed_closing_entries': result['removed_closing_entries'],
+        })
 
     @action(detail=True, methods=['get', 'post'], url_path='members')
     def members(self, request, pk=None):

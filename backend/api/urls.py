@@ -9,8 +9,12 @@ from .views import (
     UserViewSet, BackupConfigViewSet, DatabaseConfigViewSet, AppUpdateViewSet, InvoiceSettingsViewSet, ChequeViewSet, AuditLogViewSet, ChatMessageViewSet,
     BusinessViewSet, BusinessTemplateListView,
     AccountViewSet, JournalEntryViewSet, ChartSeedView, TrialBalanceView, AccountLedgerView,
+    IncomeStatementView, BalanceSheetView,
     WarehouseViewSet, ProductViewSet, ProductCategoryViewSet, PurchaseInvoiceViewSet, KardexView, StockAdjustView,
     StockTransferViewSet, StockCountViewSet, InventoryAlertsView, InventorySettingsView,
+    BillOfMaterialsViewSet, ProductionOrderViewSet,
+    RestaurantTableViewSet, PosOrderViewSet,
+    WorkShiftViewSet, LeaveRequestViewSet, AttendanceRecordViewSet,
     EmploymentProfileViewSet, PayrollPeriodViewSet, PayrollSettingsView, PayslipViewSet,
     TaxSettingsView, VatReportView, SeasonalReportView, MoadianSubmissionViewSet,
     FixedAssetViewSet, DepreciationRunViewSet,
@@ -57,6 +61,13 @@ router.register(r'product-categories', ProductCategoryViewSet, basename='product
 router.register(r'purchases', PurchaseInvoiceViewSet, basename='purchase')
 router.register(r'stock-transfers', StockTransferViewSet, basename='stock-transfer')
 router.register(r'stock-counts', StockCountViewSet, basename='stock-count')
+router.register(r'boms', BillOfMaterialsViewSet, basename='bom')
+router.register(r'production-orders', ProductionOrderViewSet, basename='production-order')
+router.register(r'pos-tables', RestaurantTableViewSet, basename='pos-table')
+router.register(r'pos-orders', PosOrderViewSet, basename='pos-order')
+router.register(r'hr/shifts', WorkShiftViewSet, basename='hr-shift')
+router.register(r'hr/leave-requests', LeaveRequestViewSet, basename='hr-leave')
+router.register(r'hr/attendance', AttendanceRecordViewSet, basename='hr-attendance')
 router.register(r'employment-profiles', EmploymentProfileViewSet, basename='employment-profile')
 router.register(r'payroll-periods', PayrollPeriodViewSet, basename='payroll-period')
 router.register(r'payslips', PayslipViewSet, basename='payslip')
@@ -72,6 +83,8 @@ urlpatterns = [
     path('accounting/seed-chart/', ChartSeedView.as_view(), name='accounting_seed_chart'),
     path('accounting/trial-balance/', TrialBalanceView.as_view(), name='accounting_trial_balance'),
     path('accounting/ledger/', AccountLedgerView.as_view(), name='accounting_ledger'),
+    path('accounting/income-statement/', IncomeStatementView.as_view(), name='accounting_income_statement'),
+    path('accounting/balance-sheet/', BalanceSheetView.as_view(), name='accounting_balance_sheet'),
     path('inventory/kardex/', KardexView.as_view(), name='inventory_kardex'),
     path('inventory/adjust/', StockAdjustView.as_view(), name='inventory_adjust'),
     path('inventory/alerts/', InventoryAlertsView.as_view(), name='inventory_alerts'),

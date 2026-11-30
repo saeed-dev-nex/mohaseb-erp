@@ -22,7 +22,8 @@ from .common import HasBusinessModuleAccess
 from ..models import Account, FiscalYear, JournalEntry
 from ..serializers import AccountSerializer, JournalEntrySerializer
 from ..services.accounting import (
-    account_ledger, retry_on_number_conflict, seed_standard_chart, trial_balance,
+    account_ledger, balance_sheet, income_statement, retry_on_number_conflict,
+    seed_standard_chart, trial_balance,
 )
 
 WRITE_ROLES = ('owner', 'manager')
@@ -40,11 +41,14 @@ def _module_for_path(path):
     prefixes = (
         (('/api/accounts/', '/api/journal-entries/', '/api/accounting/'), 'accounting'),
         (('/api/products/', '/api/purchases/', '/api/warehouses/',
-          '/api/stock-transfers/', '/api/stock-counts/', '/api/inventory/'), 'inventory'),
+          '/api/stock-transfers/', '/api/stock-counts/', '/api/inventory/',
+          '/api/boms/', '/api/production-orders/'), 'inventory'),
         (('/api/payroll-periods/', '/api/employment-profiles/', '/api/payslips/',
           '/api/payroll/settings/'), 'payroll'),
         (('/api/tax/', '/api/moadian-submissions/'), 'tax'),
         (('/api/fixed-assets/', '/api/depreciation-runs/'), 'assets'),
+        (('/api/pos-tables/', '/api/pos-orders/'), 'invoices'),
+        (('/api/hr/',), 'payroll'),
     )
     for group, module in prefixes:
         if any(path.startswith(prefix) for prefix in group):
@@ -76,6 +80,13 @@ def _require_write(request, business):
         if modules is not None and module in modules:
             return
     raise PermissionDenied('نقش شما در این کسب‌وکار اجازهٔ ثبت و ویرایش در این بخش را نمی‌دهد.')
+
+
+def _require_fiscal_year_open(fiscal_year):
+    if fiscal_year.is_closed:
+        raise ValidationError({
+            'fiscal_year': 'سال مالی بسته شده است؛ برای ثبت یا ویرایش سند ابتدا آن را از تنظیمات کسب‌وکار بازگشایی کنید.',
+        })
 
 
 def _resolve_fiscal_year(business, raw_id):
@@ -159,6 +170,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
         business = _require_business(request)
         _require_write(request, business)
         fiscal_year = _resolve_fiscal_year(business, request.data.get('fiscal_year'))
+        _require_fiscal_year_open(fiscal_year)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         self._check_date_in_year(serializer.validated_data.get('date'), fiscal_year)
@@ -186,6 +198,8 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
         fiscal_year = _resolve_fiscal_year(
             entry.business, request.data.get('fiscal_year', entry.fiscal_year_id),
         )
+        _require_fiscal_year_open(entry.fiscal_year)
+        _require_fiscal_year_open(fiscal_year)
         serializer = self.get_serializer(entry, data=request.data, partial=kwargs.get('partial', False))
         serializer.is_valid(raise_exception=True)
         self._check_date_in_year(
@@ -201,6 +215,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         entry = self.get_object()
         _require_write(request, entry.business)
+        _require_fiscal_year_open(entry.fiscal_year)
         if entry.status == 'posted':
             raise ValidationError('سند ثبت‌شده حذف نمی‌شود؛ ابتدا آن را به پیش‌نویس برگردانید.')
         entry.delete()
@@ -212,6 +227,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
 
         entry = self.get_object()
         _require_write(request, entry.business)
+        _require_fiscal_year_open(entry.fiscal_year)
         if entry.status == 'posted':
             raise ValidationError('این سند قبلاً ثبت شده است.')
         if entry.lines.count() < 2:
@@ -227,6 +243,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
     def unpost_entry(self, request, pk=None):
         entry = self.get_object()
         _require_write(request, entry.business)
+        _require_fiscal_year_open(entry.fiscal_year)
         if entry.status != 'posted':
             raise ValidationError('این سند پیش‌نویس است و ثبت نشده.')
         entry.status = 'draft'
@@ -281,3 +298,29 @@ class AccountLedgerView(APIView):
             'fiscal_year': fiscal_year.id,
             'rows': rows,
         })
+
+
+class IncomeStatementView(APIView):
+    """GET /api/accounting/income-statement/?fiscal_year=<id>"""
+
+    permission_classes = [IsAuthenticated, HasBusinessModuleAccess]
+
+    module_name = 'accounting'
+
+    def get(self, request):
+        business = _require_business(request)
+        fiscal_year = _resolve_fiscal_year(business, request.query_params.get('fiscal_year'))
+        return Response(income_statement(business, fiscal_year))
+
+
+class BalanceSheetView(APIView):
+    """GET /api/accounting/balance-sheet/?fiscal_year=<id>"""
+
+    permission_classes = [IsAuthenticated, HasBusinessModuleAccess]
+
+    module_name = 'accounting'
+
+    def get(self, request):
+        business = _require_business(request)
+        fiscal_year = _resolve_fiscal_year(business, request.query_params.get('fiscal_year'))
+        return Response(balance_sheet(business, fiscal_year))
