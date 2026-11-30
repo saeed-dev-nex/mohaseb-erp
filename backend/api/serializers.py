@@ -12,7 +12,6 @@ from .models import (
     Cheque, InvoiceSettings, ChatMessage, SocialNetwork, UserModuleAccess,
     Business, FiscalYear, BusinessMembership,
     Product, ProductCategory, Warehouse, StockMovement, PurchaseInvoice, PurchaseLine,
-    BillOfMaterials, BomLine, ProductionOrder, ProductionConsumption,
     RestaurantTable, PosOrder, PosOrderLine,
     WorkShift, LeaveRequest, AttendanceRecord,
     InventorySettings, StockTransfer, StockTransferLine, StockCount, StockCountLine,
@@ -895,6 +894,7 @@ class BusinessMembershipSerializer(serializers.ModelSerializer):
 
 class BusinessSerializer(serializers.ModelSerializer):
     template_title = serializers.SerializerMethodField()
+    subtemplate_title = serializers.SerializerMethodField()
     terminology = serializers.SerializerMethodField()
     invoice_profile = serializers.SerializerMethodField()
     catalog_profile = serializers.SerializerMethodField()
@@ -907,7 +907,8 @@ class BusinessSerializer(serializers.ModelSerializer):
     class Meta:
         model = Business
         fields = [
-            'id', 'name', 'template_key', 'template_title', 'terminology',
+            'id', 'name', 'template_key', 'template_title',
+            'subtemplate_key', 'subtemplate_title', 'terminology',
             'invoice_profile', 'catalog_profile',
             'person_type', 'legal_name', 'national_id', 'economic_code',
             'registration_number', 'phone', 'address', 'modules_override',
@@ -920,18 +921,38 @@ class BusinessSerializer(serializers.ModelSerializer):
     def get_template_title(self, obj):
         return get_template(obj.template_key)['title']
 
+    def get_subtemplate_title(self, obj):
+        from .business_templates import get_subtemplate
+
+        sub = get_subtemplate(obj.template_key, obj.subtemplate_key)
+        return sub['title'] if sub else ''
+
     def get_terminology(self, obj):
-        return get_template(obj.template_key)['terminology']
+        from .business_templates import resolved_terminology
+
+        return resolved_terminology(obj.template_key, obj.subtemplate_key)
 
     def get_invoice_profile(self, obj):
         from .business_templates import template_invoice_profile
 
-        return template_invoice_profile(obj.template_key)
+        return template_invoice_profile(obj.template_key, obj.subtemplate_key)
 
     def get_catalog_profile(self, obj):
         from .business_templates import template_catalog_profile
 
-        return template_catalog_profile(obj.template_key)
+        return template_catalog_profile(obj.template_key, obj.subtemplate_key)
+
+    def validate(self, attrs):
+        # A sub-template must belong to the business's template.
+        from .business_templates import get_subtemplate
+
+        template_key = attrs.get('template_key', getattr(self.instance, 'template_key', None))
+        sub_key = attrs.get('subtemplate_key', getattr(self.instance, 'subtemplate_key', ''))
+        if sub_key and get_subtemplate(template_key, sub_key) is None:
+            raise serializers.ValidationError(
+                {'subtemplate_key': 'این زیرقالب برای قالب شغلی انتخاب‌شده وجود ندارد.'}
+            )
+        return attrs
 
     def get_effective_modules(self, obj):
         return obj.effective_modules()
@@ -1326,96 +1347,6 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
 # ---------------------------------------------------------------------------
 # Mohaseb ERP — manufacturing (تولید)
 # ---------------------------------------------------------------------------
-
-
-class BomLineSerializer(serializers.ModelSerializer):
-    component_name = serializers.CharField(source='component.name', read_only=True)
-    component_code = serializers.CharField(source='component.code', read_only=True)
-    component_unit = serializers.CharField(source='component.unit', read_only=True)
-
-    class Meta:
-        model = BomLine
-        fields = ['id', 'component', 'component_name', 'component_code', 'component_unit', 'quantity']
-
-
-class BillOfMaterialsSerializer(serializers.ModelSerializer):
-    lines = BomLineSerializer(many=True)
-    product_name = serializers.CharField(source='product.name', read_only=True)
-    product_code = serializers.CharField(source='product.code', read_only=True)
-
-    class Meta:
-        model = BillOfMaterials
-        fields = [
-            'id', 'business', 'product', 'product_name', 'product_code',
-            'is_active', 'note', 'lines', 'created_at', 'updated_at',
-        ]
-        read_only_fields = ['business', 'created_at', 'updated_at']
-
-    def validate_lines(self, lines):
-        if not lines:
-            raise serializers.ValidationError('فرمول ساخت باید دست‌کم یک جزء داشته باشد.')
-        return lines
-
-    def create(self, validated_data):
-        lines = validated_data.pop('lines', [])
-        bom = BillOfMaterials.objects.create(**validated_data)
-        for line in lines:
-            BomLine.objects.create(bom=bom, **line)
-        return bom
-
-    def update(self, instance, validated_data):
-        lines = validated_data.pop('lines', None)
-        for field, value in validated_data.items():
-            setattr(instance, field, value)
-        instance.save()
-        if lines is not None:
-            instance.lines.all().delete()
-            for line in lines:
-                BomLine.objects.create(bom=instance, **line)
-        return instance
-
-
-class ProductionConsumptionSerializer(serializers.ModelSerializer):
-    component_name = serializers.CharField(source='component.name', read_only=True)
-    component_code = serializers.CharField(source='component.code', read_only=True)
-    total = serializers.SerializerMethodField()
-
-    class Meta:
-        model = ProductionConsumption
-        fields = ['id', 'component', 'component_name', 'component_code', 'quantity', 'unit_cost', 'total']
-
-    def get_total(self, obj):
-        return obj.total
-
-
-class ProductionOrderSerializer(serializers.ModelSerializer):
-    consumptions = ProductionConsumptionSerializer(many=True, read_only=True)
-    product_name = serializers.CharField(source='product.name', read_only=True)
-    product_code = serializers.CharField(source='product.code', read_only=True)
-    warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
-    status_display = serializers.CharField(source='get_status_display', read_only=True)
-    total_material_cost = serializers.SerializerMethodField()
-
-    class Meta:
-        model = ProductionOrder
-        fields = [
-            'id', 'business', 'fiscal_year', 'number', 'product', 'product_name',
-            'product_code', 'bom', 'quantity', 'warehouse', 'warehouse_name',
-            'date', 'status', 'status_display', 'extra_cost',
-            'unit_material_cost', 'total_material_cost', 'consumptions',
-            'created_at', 'updated_at',
-        ]
-        read_only_fields = [
-            'business', 'number', 'status', 'unit_material_cost',
-            'created_at', 'updated_at',
-        ]
-        extra_kwargs = {
-            'fiscal_year': {'required': False}, 'bom': {'required': False},
-            'warehouse': {'required': False},
-        }
-
-    def get_total_material_cost(self, obj):
-        return obj.total_material_cost
 
 
 # ---------------------------------------------------------------------------

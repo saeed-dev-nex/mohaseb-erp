@@ -159,6 +159,7 @@ type ServiceRowProps = {
   item: QuickItem;
   index: number;
   services: ServiceOption[];
+  showQuoted?: boolean;
   onChange: (index: number, item: QuickItem) => void;
   onRemove: (index: number) => void;
   onDuplicate: (index: number) => void;
@@ -168,6 +169,7 @@ const ServiceRow = ({
   item,
   index,
   services,
+  showQuoted,
   onChange,
   onRemove,
   onDuplicate,
@@ -258,15 +260,17 @@ const ServiceRow = ({
             onChange={(v) => onChange(index, { ...item, main_price: v })}
           />
         </div>
-        <div>
-          <label className="text-[10px] text-slate-500 mb-0.5 block">
-            قیمت اضافی
-          </label>
-          <PriceInput
-            value={item.extra_price}
-            onChange={(v) => onChange(index, { ...item, extra_price: v })}
-          />
-        </div>
+        {showQuoted && (
+          <div>
+            <label className="text-[10px] text-slate-500 mb-0.5 block">
+              قیمت اضافی
+            </label>
+            <PriceInput
+              value={item.extra_price}
+              onChange={(v) => onChange(index, { ...item, extra_price: v })}
+            />
+          </div>
+        )}
         <div>
           <label className="text-[10px] text-slate-500 mb-0.5 block">
             تعداد
@@ -374,6 +378,9 @@ const QuickInvoiceModal = ({
     : true;
   const showCommission = currentBusiness
     ? Boolean(currentBusiness.catalog_profile?.commission)
+    : true;
+  const showQuoted = invoiceProfile
+    ? Boolean(invoiceProfile.quoted_amount)
     : true;
   const profileExtras = invoiceProfile?.extras ?? [];
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
@@ -698,7 +705,7 @@ const QuickInvoiceModal = ({
             service_title_snapshot: it.service_title_snapshot,
             quantity: Number(it.quantity) || 1,
             main_price: Number(it.main_price) || 0,
-            extra_price: Number(it.extra_price) || 0,
+            extra_price: showQuoted ? Number(it.extra_price) || 0 : 0,
             notes: it.notes || "",
           })),
       };
@@ -1265,6 +1272,7 @@ const QuickInvoiceModal = ({
                       item={item}
                       index={idx}
                       services={services}
+                      showQuoted={showQuoted}
                       onChange={updateRow}
                       onRemove={removeRow}
                       onDuplicate={duplicateRow}

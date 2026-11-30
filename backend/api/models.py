@@ -866,6 +866,12 @@ class Business(models.Model):
         max_length=32, choices=TEMPLATE_CHOICES, default=DEFAULT_TEMPLATE_KEY,
         verbose_name='قالب شغلی',
     )
+    # Sub-template (زیرقالب): the concrete trade inside the template —
+    # validated against business_templates.SUBTEMPLATES at the API
+    # layer; '' means the generic template itself.
+    subtemplate_key = models.CharField(
+        max_length=32, blank=True, default='', verbose_name='زیرقالب شغلی',
+    )
     person_type = models.CharField(
         max_length=16, choices=PERSON_TYPE_CHOICES, default='legal',
         verbose_name='نوع شخصیت',
@@ -897,7 +903,7 @@ class Business(models.Model):
 
     def effective_modules(self):
         """Template modules adjusted by this business's override."""
-        modules = template_modules(self.template_key)
+        modules = template_modules(self.template_key, self.subtemplate_key)
         override = self.modules_override or {}
         disabled = set(override.get('disabled') or [])
         modules = [name for name in modules if name not in disabled]
@@ -1579,178 +1585,6 @@ class StockCountLine(models.Model):
         return self.counted_qty - self.system_qty
 
 
-# ---------------------------------------------------------------------------
-# Mohaseb ERP — manufacturing (تولید): BOM + production orders.
-#
-# A BillOfMaterials says what one unit of a finished product consumes.
-# Completing a ProductionOrder moves components out of stock
-# (out_production) at their weighted-average cost and the finished
-# product in (in_production) at the summed material cost, so the total
-# inventory value is preserved and no journal entry is needed — the
-# conversion happens entirely inside موجودی کالا (۱۱۰۵). Extra costs
-# (labor/overhead) are tracked on the order for reporting; the labor
-# itself is expensed through payroll/expenses as before.
-# ---------------------------------------------------------------------------
-
-
-class BillOfMaterials(models.Model):
-    """فرمول ساخت (BOM) یک محصول نهایی — مصرف اجزا برای ساخت یک واحد."""
-
-    business = models.ForeignKey(
-        Business, on_delete=models.PROTECT, related_name='boms',
-        verbose_name='کسب‌وکار',
-    )
-    product = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name='boms',
-        verbose_name='محصول نهایی',
-    )
-    is_active = models.BooleanField(default=True, verbose_name='فعال')
-    note = models.CharField(max_length=500, blank=True, default='', verbose_name='توضیح')
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['id']
-        verbose_name = 'فرمول ساخت'
-        verbose_name_plural = 'فرمول‌های ساخت'
-        constraints = [
-            models.UniqueConstraint(fields=['business', 'product'], name='unique_bom_per_product_business'),
-        ]
-
-    def __str__(self):
-        return f'فرمول ساخت {self.product}'
-
-
-class BomLine(models.Model):
-    """یک جزء فرمول ساخت — مقدار مصرف برای یک واحد محصول نهایی."""
-
-    bom = models.ForeignKey(
-        BillOfMaterials, on_delete=models.CASCADE, related_name='lines',
-        verbose_name='فرمول ساخت',
-    )
-    component = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name='bom_lines',
-        verbose_name='جزء / مادهٔ اولیه',
-    )
-    quantity = models.DecimalField(
-        max_digits=14, decimal_places=3,
-        validators=[MinValueValidator(Decimal('0.001'))],
-        verbose_name='مقدار مصرف برای یک واحد',
-    )
-
-    class Meta:
-        ordering = ['id']
-        verbose_name = 'جزء فرمول ساخت'
-        verbose_name_plural = 'اجزای فرمول ساخت'
-
-    def __str__(self):
-        return f'{self.component} × {self.quantity}'
-
-
-class ProductionOrder(models.Model):
-    """دستور تولید — با تکمیل، اجزا مصرف و محصول نهایی وارد انبار می‌شود."""
-
-    STATUS_CHOICES = [
-        ('draft', 'پیش‌نویس'),
-        ('completed', 'تکمیل‌شده'),
-        ('cancelled', 'لغوشده'),
-    ]
-
-    business = models.ForeignKey(
-        Business, on_delete=models.PROTECT, related_name='production_orders',
-        verbose_name='کسب‌وکار',
-    )
-    fiscal_year = models.ForeignKey(
-        FiscalYear, on_delete=models.PROTECT, related_name='production_orders',
-        verbose_name='سال مالی',
-    )
-    number = models.PositiveIntegerField(verbose_name='شماره دستور تولید')
-    product = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name='production_orders',
-        verbose_name='محصول نهایی',
-    )
-    bom = models.ForeignKey(
-        BillOfMaterials, on_delete=models.SET_NULL, null=True, blank=True,
-        related_name='orders', verbose_name='فرمول ساخت',
-    )
-    quantity = models.DecimalField(
-        max_digits=14, decimal_places=3,
-        validators=[MinValueValidator(Decimal('0.001'))],
-        verbose_name='تعداد تولید',
-    )
-    warehouse = models.ForeignKey(
-        Warehouse, on_delete=models.PROTECT, related_name='production_orders',
-        verbose_name='انبار',
-    )
-    date = models.DateField(verbose_name='تاریخ')
-    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='draft', verbose_name='وضعیت')
-    extra_cost = models.DecimalField(
-        max_digits=18, decimal_places=0, default=0,
-        verbose_name='هزینه‌های جانبی (دستمزد و سربار)',
-    )
-    unit_material_cost = models.DecimalField(
-        max_digits=18, decimal_places=0, default=0,
-        verbose_name='بهای مواد هر واحد (پس از تکمیل)',
-    )
-    created_by = models.ForeignKey(
-        User, on_delete=models.SET_NULL, null=True, blank=True,
-        related_name='production_orders', verbose_name='ثبت‌کننده',
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-date', '-number']
-        verbose_name = 'دستور تولید'
-        verbose_name_plural = 'دستورهای تولید'
-        constraints = [
-            models.UniqueConstraint(
-                fields=['business', 'fiscal_year', 'number'],
-                name='unique_production_number_per_year',
-            ),
-        ]
-
-    def __str__(self):
-        return f'دستور تولید {self.number} — {self.product}'
-
-    @property
-    def total_material_cost(self):
-        return self.unit_material_cost * self.quantity
-
-
-class ProductionConsumption(models.Model):
-    """مصرف واقعی اجزا هنگام تکمیل یک دستور تولید (مبنای لغو و گزارش)."""
-
-    order = models.ForeignKey(
-        ProductionOrder, on_delete=models.CASCADE, related_name='consumptions',
-        verbose_name='دستور تولید',
-    )
-    component = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name='production_consumptions',
-        verbose_name='جزء مصرف‌شده',
-    )
-    quantity = models.DecimalField(max_digits=14, decimal_places=3, verbose_name='مقدار مصرف')
-    unit_cost = models.DecimalField(max_digits=18, decimal_places=0, verbose_name='بهای واحد هنگام مصرف')
-
-    class Meta:
-        ordering = ['id']
-        verbose_name = 'مصرف تولید'
-        verbose_name_plural = 'مصرف‌های تولید'
-
-    @property
-    def total(self):
-        return self.quantity * self.unit_cost
-
-
-# ---------------------------------------------------------------------------
-# Mohaseb ERP — restaurant POS (صندوق رستوران): tables + open orders.
-#
-# A PosOrder is the operational layer over sales invoices: an open
-# order collects menu lines against a table (or takeaway/delivery);
-# paying it creates a paid Invoice (custom_fields carry the table /
-# order-type extras the restaurant invoice profile declares) and posts
-# it through the normal sale path, so revenue, COGS and stock behave
-# exactly like any other sale.
 # ---------------------------------------------------------------------------
 
 

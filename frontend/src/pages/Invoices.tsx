@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { currencyLabel, fromDisplayAmount } from "../lib/money";
+import { useBusiness } from "../lib/business";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { useQueryClient } from "@tanstack/react-query";
@@ -136,7 +137,13 @@ const Invoices = () => {
         ? ""
         : "pending",
   );
-  const showPaymentType = statusFilter === "paid";
+  // «نوع پرداخت» (کارت مشتری/دفتر) is the government-counter workflow;
+  // other trades never see its filter or column.
+  const { current: currentBusiness } = useBusiness();
+  const showCardFilter = currentBusiness
+    ? Boolean(currentBusiness.invoice_profile?.payment_cards)
+    : true;
+  const showPaymentType = statusFilter === "paid" && showCardFilter;
   const [deleteTarget, setDeleteTarget] = useState<InvoiceRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -531,18 +538,20 @@ const Invoices = () => {
                   className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white placeholder-slate-500"
                 />
               </label>
-              <label className="space-y-1.5">
-                <span className="text-xs text-slate-400">نوع پرداخت</span>
-                <select
-                  value={paymentSource}
-                  onChange={(e) => setPaymentSource(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white"
-                >
-                  <option value="">همه</option>
-                  <option value="customer">کارت مشتری</option>
-                  <option value="office">کارت دفتر</option>
-                </select>
-              </label>
+              {showCardFilter && (
+                <label className="space-y-1.5">
+                  <span className="text-xs text-slate-400">نوع پرداخت</span>
+                  <select
+                    value={paymentSource}
+                    onChange={(e) => setPaymentSource(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white"
+                  >
+                    <option value="">همه</option>
+                    <option value="customer">کارت مشتری</option>
+                    <option value="office">کارت دفتر</option>
+                  </select>
+                </label>
+              )}
             </div>
           )}
         </div>

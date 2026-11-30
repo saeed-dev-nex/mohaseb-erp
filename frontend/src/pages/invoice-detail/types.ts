@@ -29,6 +29,7 @@ export type InvoiceItem = {
 
 export type InvoiceData = {
   id: number;
+  business?: number | null;
   invoice_number: string;
   status: string;
   commission_paid?: boolean;

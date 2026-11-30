@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   hrAPI,
   payrollAPI,
+  staffAPI,
   type AttendanceRecord,
   type EmploymentProfile,
   type LeaveRequest,
@@ -36,9 +37,44 @@ const workedLabel = (minutes: number | null) => {
   return `${fmt(h)} ساعت و ${fmt(m)} دقیقه`;
 };
 
+type StaffLite = {
+  id: number;
+  name: string;
+  phone: string;
+  specialty: string;
+  commission_rate: number;
+  is_active: boolean;
+};
+
+const emptyPersonForm = {
+  name: "",
+  phone: "",
+  specialty: "",
+  commission_rate: "",
+  personnel_code: "",
+  national_id: "",
+  insurance_number: "",
+  bank_iban: "",
+  contract_type: "contract",
+  hire_date: "",
+  base_salary: "",
+  housing_allowance: "",
+  food_allowance: "",
+  child_allowance_each: "",
+  children_count: 0,
+  is_insured: true,
+};
+
 export default function HrPage() {
   const { current } = useBusiness();
-  const [tab, setTab] = useState<"leave" | "attendance" | "shifts">("leave");
+  const [tab, setTab] = useState<
+    "personnel" | "leave" | "attendance" | "shifts"
+  >("personnel");
+  const [allStaff, setAllStaff] = useState<StaffLite[]>([]);
+  const [personForm, setPersonForm] = useState(emptyPersonForm);
+  const [editingProfile, setEditingProfile] =
+    useState<EmploymentProfile | null>(null);
+  const [profileFor, setProfileFor] = useState<StaffLite | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [profiles, setProfiles] = useState<EmploymentProfile[]>([]);
@@ -70,13 +106,19 @@ export default function HrPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [profRes, shiftRes, leaveRes, attRes] = await Promise.all([
-        payrollAPI.profiles(),
-        hrAPI.shifts(),
-        hrAPI.leaveRequests(),
-        hrAPI.attendance(),
-      ]);
+      const [profRes, shiftRes, leaveRes, attRes, staffRes] = await Promise.all(
+        [
+          payrollAPI.profiles(),
+          hrAPI.shifts(),
+          hrAPI.leaveRequests(),
+          hrAPI.attendance(),
+          staffAPI.list(),
+        ],
+      );
       setProfiles(profRes.data);
+      const sdata = staffRes.data as unknown as
+        StaffLite[] | { results: StaffLite[] };
+      setAllStaff(Array.isArray(sdata) ? sdata : (sdata.results ?? []));
       setShifts(shiftRes.data);
       setLeaves(leaveRes.data.results ?? []);
       setAttendance(attRes.data.results ?? []);
@@ -90,6 +132,122 @@ export default function HrPage() {
   useEffect(() => {
     if (current) load();
   }, [current, load]);
+
+  const profilePayload = () => ({
+    personnel_code: personForm.personnel_code,
+    national_id: personForm.national_id,
+    insurance_number: personForm.insurance_number,
+    bank_iban: personForm.bank_iban,
+    contract_type: personForm.contract_type,
+    hire_date: personForm.hire_date || null,
+    base_salary: Number(personForm.base_salary) || 0,
+    housing_allowance: Number(personForm.housing_allowance) || 0,
+    food_allowance: Number(personForm.food_allowance) || 0,
+    child_allowance_each: Number(personForm.child_allowance_each) || 0,
+    children_count: personForm.children_count,
+    is_insured: personForm.is_insured,
+  });
+
+  const resetPersonForm = () => {
+    setPersonForm(emptyPersonForm);
+    setEditingProfile(null);
+    setProfileFor(null);
+  };
+
+  const submitPerson = async () => {
+    try {
+      if (editingProfile) {
+        await staffAPI.update(editingProfile.staff, {
+          name: personForm.name,
+          phone: personForm.phone,
+          specialty: personForm.specialty,
+          commission_rate: Number(personForm.commission_rate) || 0,
+        });
+        await payrollAPI.updateProfile(editingProfile.id, profilePayload());
+        setMessage("پروندهٔ پرسنل به‌روزرسانی شد.");
+      } else if (profileFor) {
+        await payrollAPI.createProfile({
+          staff: profileFor.id,
+          ...profilePayload(),
+        });
+        setMessage(`پروندهٔ استخدامی «${profileFor.name}» ساخته شد.`);
+      } else {
+        if (!personForm.name.trim())
+          return setMessage("نام پرسنل را وارد کنید.");
+        const { data: created } = await staffAPI.create({
+          name: personForm.name.trim(),
+          phone: personForm.phone,
+          specialty: personForm.specialty,
+          commission_rate: Number(personForm.commission_rate) || 0,
+        });
+        const staffId = (created as { id: number }).id;
+        await payrollAPI.createProfile({
+          staff: staffId,
+          ...profilePayload(),
+        });
+        setMessage(
+          `پرسنل «${personForm.name.trim()}» به این کسب‌وکار اضافه شد.`,
+        );
+      }
+      resetPersonForm();
+      load();
+    } catch (err) {
+      setMessage(errText(err, "خطا در ذخیرهٔ پرسنل"));
+    }
+  };
+
+  const startEditProfile = (profile: EmploymentProfile) => {
+    const staff = allStaff.find((s) => s.id === profile.staff);
+    setEditingProfile(profile);
+    setProfileFor(null);
+    setPersonForm({
+      name: profile.staff_name,
+      phone: staff?.phone ?? "",
+      specialty: staff?.specialty ?? "",
+      commission_rate: staff ? String(staff.commission_rate ?? "") : "",
+      personnel_code: profile.personnel_code ?? "",
+      national_id: profile.national_id ?? "",
+      insurance_number: profile.insurance_number ?? "",
+      bank_iban: profile.bank_iban ?? "",
+      contract_type: profile.contract_type ?? "contract",
+      hire_date: profile.hire_date ?? "",
+      base_salary: profile.base_salary ? String(profile.base_salary) : "",
+      housing_allowance: profile.housing_allowance
+        ? String(profile.housing_allowance)
+        : "",
+      food_allowance: profile.food_allowance
+        ? String(profile.food_allowance)
+        : "",
+      child_allowance_each: profile.child_allowance_each
+        ? String(profile.child_allowance_each)
+        : "",
+      children_count: profile.children_count ?? 0,
+      is_insured: profile.is_insured,
+    });
+    setTab("personnel");
+  };
+
+  const startProfileFor = (staff: StaffLite) => {
+    setProfileFor(staff);
+    setEditingProfile(null);
+    setPersonForm({ ...emptyPersonForm, name: staff.name });
+    setTab("personnel");
+  };
+
+  const toggleProfileActive = async (profile: EmploymentProfile) => {
+    try {
+      await payrollAPI.updateProfile(profile.id, {
+        is_active: !profile.is_active,
+      });
+      load();
+    } catch (err) {
+      setMessage(errText(err, "خطا در تغییر وضعیت پرونده"));
+    }
+  };
+
+  const profilelessStaff = allStaff.filter(
+    (s) => s.is_active && !profiles.some((p) => p.staff === s.id),
+  );
 
   const staffOptions = (
     <>
@@ -173,6 +331,7 @@ export default function HrPage() {
         <div className="flex gap-2">
           {(
             [
+              { key: "personnel", label: "پرسنل و پرونده‌ها" },
               { key: "leave", label: "مرخصی‌ها" },
               { key: "attendance", label: "حضور و غیاب" },
               { key: "shifts", label: "شیفت‌ها" },
@@ -199,12 +358,308 @@ export default function HrPage() {
         </div>
       )}
 
-      {profiles.length === 0 && (
+      {profiles.length === 0 && tab !== "personnel" && (
         <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-sm text-amber-200">
-          برای پرسنل این کسب‌وکار هنوز پروفایل استخدامی ثبت نشده است؛ ابتدا از
-          بخش «حقوق و دستمزد» برای هر نفر پروفایل بسازید تا در فهرست انتخاب
-          بیاید.
+          برای پرسنل این کسب‌وکار هنوز پروندهٔ استخدامی ثبت نشده است؛ از تب
+          «پرسنل و پرونده‌ها» پرسنل را به همین کسب‌وکار اضافه کنید تا در فهرست
+          انتخاب بیاید.
         </div>
+      )}
+
+      {tab === "personnel" && (
+        <>
+          <div className="rounded-2xl bg-slate-800/60 border border-slate-700/50 p-4">
+            <h2 className="text-sm font-semibold text-white mb-3">
+              {editingProfile
+                ? `ویرایش پروندهٔ «${editingProfile.staff_name}»`
+                : profileFor
+                  ? `ساخت پرونده برای «${profileFor.name}»`
+                  : "افزودن پرسنل به این کسب‌وکار"}
+            </h2>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <input
+                className={inp}
+                placeholder="نام و نام خانوادگی *"
+                value={personForm.name}
+                disabled={Boolean(profileFor)}
+                onChange={(e) =>
+                  setPersonForm({ ...personForm, name: e.target.value })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="تلفن"
+                value={personForm.phone}
+                disabled={Boolean(profileFor)}
+                onChange={(e) =>
+                  setPersonForm({ ...personForm, phone: e.target.value })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="تخصص / سمت"
+                value={personForm.specialty}
+                disabled={Boolean(profileFor)}
+                onChange={(e) =>
+                  setPersonForm({ ...personForm, specialty: e.target.value })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="درصد پورسانت"
+                inputMode="decimal"
+                value={personForm.commission_rate}
+                disabled={Boolean(profileFor)}
+                onChange={(e) =>
+                  setPersonForm({
+                    ...personForm,
+                    commission_rate: e.target.value.replace(/[^0-9.]/g, ""),
+                  })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="کد پرسنلی"
+                value={personForm.personnel_code}
+                onChange={(e) =>
+                  setPersonForm({
+                    ...personForm,
+                    personnel_code: e.target.value,
+                  })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="کد ملی"
+                value={personForm.national_id}
+                onChange={(e) =>
+                  setPersonForm({ ...personForm, national_id: e.target.value })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="شماره بیمه"
+                value={personForm.insurance_number}
+                onChange={(e) =>
+                  setPersonForm({
+                    ...personForm,
+                    insurance_number: e.target.value,
+                  })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="شماره شبا"
+                value={personForm.bank_iban}
+                onChange={(e) =>
+                  setPersonForm({ ...personForm, bank_iban: e.target.value })
+                }
+              />
+              <select
+                className={inp}
+                value={personForm.contract_type}
+                onChange={(e) =>
+                  setPersonForm({
+                    ...personForm,
+                    contract_type: e.target.value,
+                  })
+                }
+              >
+                <option value="official">رسمی</option>
+                <option value="contract">قراردادی</option>
+                <option value="daily">روزمزد</option>
+              </select>
+              <JalaliDatePicker
+                value={personForm.hire_date}
+                onChange={(v) => setPersonForm({ ...personForm, hire_date: v })}
+              />
+              <input
+                className={inp}
+                placeholder="حقوق پایه ماهانه"
+                inputMode="numeric"
+                value={personForm.base_salary}
+                onChange={(e) =>
+                  setPersonForm({
+                    ...personForm,
+                    base_salary: e.target.value.replace(/[^0-9]/g, ""),
+                  })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="حق مسکن"
+                inputMode="numeric"
+                value={personForm.housing_allowance}
+                onChange={(e) =>
+                  setPersonForm({
+                    ...personForm,
+                    housing_allowance: e.target.value.replace(/[^0-9]/g, ""),
+                  })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="بن کارگری"
+                inputMode="numeric"
+                value={personForm.food_allowance}
+                onChange={(e) =>
+                  setPersonForm({
+                    ...personForm,
+                    food_allowance: e.target.value.replace(/[^0-9]/g, ""),
+                  })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="حق اولاد هر فرزند"
+                inputMode="numeric"
+                value={personForm.child_allowance_each}
+                onChange={(e) =>
+                  setPersonForm({
+                    ...personForm,
+                    child_allowance_each: e.target.value.replace(/[^0-9]/g, ""),
+                  })
+                }
+              />
+              <input
+                className={inp}
+                type="number"
+                min={0}
+                placeholder="تعداد فرزند"
+                value={personForm.children_count}
+                onChange={(e) =>
+                  setPersonForm({
+                    ...personForm,
+                    children_count: Number(e.target.value) || 0,
+                  })
+                }
+              />
+              <label className="flex items-center gap-2 text-sm text-slate-300 px-1">
+                <input
+                  type="checkbox"
+                  checked={personForm.is_insured}
+                  onChange={(e) =>
+                    setPersonForm({
+                      ...personForm,
+                      is_insured: e.target.checked,
+                    })
+                  }
+                />
+                مشمول بیمه
+              </label>
+            </div>
+            <div className="flex gap-2 mt-3">
+              <Button type="button" variant="primary" onClick={submitPerson}>
+                {editingProfile
+                  ? "ذخیرهٔ تغییرات"
+                  : profileFor
+                    ? "ساخت پرونده"
+                    : "افزودن پرسنل"}
+              </Button>
+              {(editingProfile || profileFor) && (
+                <Button type="button" onClick={resetPersonForm}>
+                  انصراف
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-slate-800/60 border border-slate-700/50 p-4">
+            <h2 className="text-sm font-semibold text-white mb-3">
+              پرسنل این کسب‌وکار
+            </h2>
+            {profiles.length === 0 ? (
+              <EmptyState
+                icon="🧑‍💼"
+                title="هنوز پرسنلی ثبت نشده است"
+                description="با فرم بالا اولین نفر را به این کسب‌وکار اضافه کنید."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-slate-400 border-b border-slate-700/60">
+                      <th className="text-right py-2 px-2 font-medium">نام</th>
+                      <th className="text-right py-2 px-2 font-medium">
+                        کد پرسنلی
+                      </th>
+                      <th className="text-right py-2 px-2 font-medium">
+                        نوع قرارداد
+                      </th>
+                      <th className="text-right py-2 px-2 font-medium">
+                        حقوق پایه
+                      </th>
+                      <th className="text-right py-2 px-2 font-medium">بیمه</th>
+                      <th className="text-right py-2 px-2 font-medium">
+                        وضعیت
+                      </th>
+                      <th className="text-right py-2 px-2 font-medium">
+                        عملیات
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {profiles.map((p) => (
+                      <tr
+                        key={p.id}
+                        className="border-b border-slate-700/40 text-slate-200"
+                      >
+                        <td className="py-2 px-2">{p.staff_name}</td>
+                        <td className="py-2 px-2">{p.personnel_code || "—"}</td>
+                        <td className="py-2 px-2">{p.contract_type_display}</td>
+                        <td className="py-2 px-2">{fmt(p.base_salary)}</td>
+                        <td className="py-2 px-2">
+                          {p.is_insured ? "دارد" : "ندارد"}
+                        </td>
+                        <td className="py-2 px-2">
+                          {p.is_active ? "فعال" : "غیرفعال"}
+                        </td>
+                        <td className="py-2 px-2">
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => startEditProfile(p)}
+                              className="text-blue-300 hover:text-blue-200 text-xs"
+                            >
+                              ویرایش
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleProfileActive(p)}
+                              className="text-amber-300 hover:text-amber-200 text-xs"
+                            >
+                              {p.is_active ? "غیرفعال‌کردن" : "فعال‌کردن"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {profilelessStaff.length > 0 && (
+            <div className="rounded-2xl bg-slate-800/60 border border-slate-700/50 p-4">
+              <h2 className="text-sm font-semibold text-white mb-3">
+                اشخاص بدون پرونده در این کسب‌وکار
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {profilelessStaff.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => startProfileFor(s)}
+                    className="px-3 py-2 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-sm text-slate-200 transition-all"
+                  >
+                    {s.name} — ساخت پرونده +
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {tab === "leave" && (

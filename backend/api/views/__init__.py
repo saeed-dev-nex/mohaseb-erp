@@ -27,7 +27,6 @@ from .payroll import (
     EmploymentProfileViewSet, PayrollPeriodViewSet, PayrollSettingsView,
     PayslipViewSet,
 )
-from .production import BillOfMaterialsViewSet, ProductionOrderViewSet
 from .pos import PosOrderViewSet, RestaurantTableViewSet
 from .hr import AttendanceRecordViewSet, LeaveRequestViewSet, WorkShiftViewSet
 from .tax import (

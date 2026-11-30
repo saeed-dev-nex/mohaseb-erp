@@ -366,6 +366,8 @@ export interface InvoiceProfile {
   vehicle: boolean;
   extras: InvoiceExtraField[];
   payment_cards?: boolean;
+  quoted_amount?: boolean;
+  commission?: boolean;
 }
 
 export interface RolePreset {
@@ -387,6 +389,8 @@ export interface Business {
   name: string;
   template_key: string;
   template_title: string;
+  subtemplate_key: string;
+  subtemplate_title: string;
   terminology: Record<string, string>;
   invoice_profile: InvoiceProfile;
   catalog_profile: CatalogProfile;
@@ -405,6 +409,17 @@ export interface Business {
   is_active: boolean;
 }
 
+export interface BusinessSubtemplate {
+  key: string;
+  title: string;
+  description: string;
+  modules: string[];
+  terminology: Record<string, string>;
+  invoice_profile: InvoiceProfile;
+  catalog_profile: CatalogProfile;
+  catalog: { title: string; default_main_price: number }[];
+}
+
 export interface BusinessTemplate {
   key: string;
   title: string;
@@ -412,7 +427,9 @@ export interface BusinessTemplate {
   modules: string[];
   terminology: Record<string, string>;
   invoice_profile: InvoiceProfile;
+  catalog_profile: CatalogProfile;
   catalog: { title: string; default_main_price: number }[];
+  subtemplates: BusinessSubtemplate[];
 }
 
 export const businessesAPI = {
@@ -893,73 +910,6 @@ export const inventoryAPI = {
 };
 
 // ---- Manufacturing (تولید) ----
-export interface BomLine {
-  id?: number;
-  component: number;
-  component_name?: string;
-  component_code?: string;
-  component_unit?: string;
-  quantity: number | string;
-}
-
-export interface BillOfMaterials {
-  id: number;
-  business: number;
-  product: number;
-  product_name: string;
-  product_code: string;
-  is_active: boolean;
-  note: string;
-  lines: BomLine[];
-}
-
-export interface ProductionConsumption {
-  id: number;
-  component: number;
-  component_name: string;
-  component_code: string;
-  quantity: number;
-  unit_cost: number;
-  total: number;
-}
-
-export interface ProductionOrder {
-  id: number;
-  business: number;
-  fiscal_year: number;
-  number: number;
-  product: number;
-  product_name: string;
-  product_code: string;
-  bom: number | null;
-  quantity: number;
-  warehouse: number;
-  warehouse_name: string;
-  date: string;
-  status: "draft" | "completed" | "cancelled";
-  status_display: string;
-  extra_cost: number;
-  unit_material_cost: number;
-  total_material_cost: number;
-  consumptions: ProductionConsumption[];
-}
-
-export const productionAPI = {
-  boms: () => api.get<BillOfMaterials[]>("boms/"),
-  createBom: (data: Payload) => api.post<BillOfMaterials>("boms/", data),
-  updateBom: (id: number, data: Payload) =>
-    api.put<BillOfMaterials>(`boms/${id}/`, data),
-  deleteBom: (id: number) => api.delete(`boms/${id}/`),
-  orders: () => api.get<{ results: ProductionOrder[] }>("production-orders/"),
-  createOrder: (data: Payload) =>
-    api.post<ProductionOrder>("production-orders/", data),
-  deleteOrder: (id: number) => api.delete(`production-orders/${id}/`),
-  completeOrder: (id: number) =>
-    api.post<ProductionOrder>(`production-orders/${id}/complete/`, {}),
-  cancelOrder: (id: number) =>
-    api.post<ProductionOrder>(`production-orders/${id}/cancel/`, {}),
-};
-
 // ---- Restaurant POS (صندوق رستوران) ----
 export interface RestaurantTable {
   id: number;
@@ -1088,6 +1038,7 @@ export interface EmploymentProfile {
   bank_iban: string;
   contract_type: string;
   contract_type_display: string;
+  hire_date: string | null;
   base_salary: number;
   housing_allowance: number;
   food_allowance: number;
