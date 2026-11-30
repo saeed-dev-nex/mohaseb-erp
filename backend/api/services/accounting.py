@@ -267,6 +267,99 @@ def balance_sheet(business, fiscal_year):
     }
 
 
+# --- Fiscal-year closing (بستن سال مالی) -----------------------------------
+
+CLOSING_REFERENCE = 'fiscal-year-closing'
+RETAINED_EARNINGS_CODE = '3102'
+
+
+def close_fiscal_year(business, fiscal_year):
+    """Close a fiscal year: zero income/expense accounts into retained
+    earnings (۳۱۰۲) with one posted closing entry, then lock the year.
+
+    Returns {'closing_entry', 'net_profit'}; the closing entry is None
+    when the year has no income/expense movement. Raises ValueError
+    when the year is already closed.
+    """
+    from django.db import transaction
+
+    if fiscal_year.business_id != business.id:
+        raise ValueError('سال مالی متعلق به این کسب‌وکار نیست.')
+    if fiscal_year.is_closed:
+        raise ValueError('این سال مالی قبلاً بسته شده است.')
+
+    with transaction.atomic():
+        totals = _posted_account_totals(business, fiscal_year)
+        lines_spec = []
+        net_profit = Decimal(0)
+        for row in totals:
+            group = row['code'][0]
+            if group not in ('4', '5'):
+                continue
+            amount = _GROUP_SIGNS[group] * (row['total_debit'] - row['total_credit'])
+            if amount == 0:
+                continue
+            if group == '4':  # income: debit it back to zero
+                debit, credit = (amount, Decimal(0)) if amount > 0 else (Decimal(0), -amount)
+                net_profit += amount
+            else:  # expense: credit it back to zero
+                debit, credit = (Decimal(0), amount) if amount > 0 else (-amount, Decimal(0))
+                net_profit -= amount
+            lines_spec.append((row['code'], debit, credit, None, 'بستن حساب‌های سود و زیانی'))
+
+        closing_entry = None
+        if lines_spec:
+            total_debit = sum(spec[1] for spec in lines_spec)
+            total_credit = sum(spec[2] for spec in lines_spec)
+            diff = total_debit - total_credit
+            if diff > 0:
+                lines_spec.append((RETAINED_EARNINGS_CODE, Decimal(0), diff, None, 'انتقال سود دوره به سود انباشته'))
+            elif diff < 0:
+                lines_spec.append((RETAINED_EARNINGS_CODE, -diff, Decimal(0), None, 'انتقال زیان دوره به سود انباشته'))
+            closing_entry = create_posted_entry(
+                business, fiscal_year.end_date, 'سند بستن سال مالی',
+                lines_spec, reference=CLOSING_REFERENCE,
+            )
+
+        was_current = fiscal_year.is_current
+        fiscal_year.is_closed = True
+        fiscal_year.is_current = False
+        fiscal_year.save(update_fields=['is_closed', 'is_current'])
+        if was_current:
+            next_year = (
+                business.fiscal_years.filter(start_date__gt=fiscal_year.end_date, is_closed=False)
+                .order_by('start_date')
+                .first()
+            )
+            if next_year is not None:
+                next_year.is_current = True
+                next_year.save(update_fields=['is_current'])
+
+    return {'closing_entry': closing_entry, 'net_profit': net_profit}
+
+
+def reopen_fiscal_year(business, fiscal_year):
+    """Reopen a closed year: remove its closing entry and unlock it."""
+    from django.db import transaction
+
+    from ..models import JournalEntry
+
+    if fiscal_year.business_id != business.id:
+        raise ValueError('سال مالی متعلق به این کسب‌وکار نیست.')
+    if not fiscal_year.is_closed:
+        raise ValueError('این سال مالی بسته نیست.')
+
+    with transaction.atomic():
+        closing_entries = JournalEntry.objects.filter(
+            business=business, fiscal_year=fiscal_year, reference=CLOSING_REFERENCE,
+        )
+        removed = closing_entries.count()
+        closing_entries.delete()
+        fiscal_year.is_closed = False
+        fiscal_year.save(update_fields=['is_closed'])
+    return {'removed_closing_entries': removed}
+
+
 def retry_on_number_conflict(factory, attempts=3):
     """Run ``factory()`` retrying the Max+1 numbering race.
 
@@ -312,6 +405,8 @@ def create_posted_entry(business, date, description, lines_spec, reference=''):
     ).first() or business.current_fiscal_year
     if fiscal_year is None:
         raise ValueError('سال مالی برای ثبت سند یافت نشد.')
+    if fiscal_year.is_closed:
+        raise ValueError('سال مالی بسته شده است و سند خودکار در آن ثبت نمی‌شود.')
     def _create():
         last = (
             JournalEntry.objects.filter(business=business, fiscal_year=fiscal_year)

@@ -79,6 +79,13 @@ def _require_write(request, business):
     raise PermissionDenied('نقش شما در این کسب‌وکار اجازهٔ ثبت و ویرایش در این بخش را نمی‌دهد.')
 
 
+def _require_fiscal_year_open(fiscal_year):
+    if fiscal_year.is_closed:
+        raise ValidationError({
+            'fiscal_year': 'سال مالی بسته شده است؛ برای ثبت یا ویرایش سند ابتدا آن را از تنظیمات کسب‌وکار بازگشایی کنید.',
+        })
+
+
 def _resolve_fiscal_year(business, raw_id):
     if raw_id:
         year = business.fiscal_years.filter(id=raw_id).first()
@@ -160,6 +167,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
         business = _require_business(request)
         _require_write(request, business)
         fiscal_year = _resolve_fiscal_year(business, request.data.get('fiscal_year'))
+        _require_fiscal_year_open(fiscal_year)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         self._check_date_in_year(serializer.validated_data.get('date'), fiscal_year)
@@ -187,6 +195,8 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
         fiscal_year = _resolve_fiscal_year(
             entry.business, request.data.get('fiscal_year', entry.fiscal_year_id),
         )
+        _require_fiscal_year_open(entry.fiscal_year)
+        _require_fiscal_year_open(fiscal_year)
         serializer = self.get_serializer(entry, data=request.data, partial=kwargs.get('partial', False))
         serializer.is_valid(raise_exception=True)
         self._check_date_in_year(
@@ -202,6 +212,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         entry = self.get_object()
         _require_write(request, entry.business)
+        _require_fiscal_year_open(entry.fiscal_year)
         if entry.status == 'posted':
             raise ValidationError('سند ثبت‌شده حذف نمی‌شود؛ ابتدا آن را به پیش‌نویس برگردانید.')
         entry.delete()
@@ -213,6 +224,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
 
         entry = self.get_object()
         _require_write(request, entry.business)
+        _require_fiscal_year_open(entry.fiscal_year)
         if entry.status == 'posted':
             raise ValidationError('این سند قبلاً ثبت شده است.')
         if entry.lines.count() < 2:
@@ -228,6 +240,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
     def unpost_entry(self, request, pk=None):
         entry = self.get_object()
         _require_write(request, entry.business)
+        _require_fiscal_year_open(entry.fiscal_year)
         if entry.status != 'posted':
             raise ValidationError('این سند پیش‌نویس است و ثبت نشده.')
         entry.status = 'draft'

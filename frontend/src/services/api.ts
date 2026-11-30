@@ -425,6 +425,16 @@ export const businessesAPI = {
     api.get<FiscalYear[]>(`businesses/${businessId}/fiscal-years/`),
   addFiscalYear: (businessId: number, data: Partial<FiscalYear>) =>
     api.post<FiscalYear>(`businesses/${businessId}/fiscal-years/`, data),
+  closeFiscalYear: (businessId: number, yearId: number) =>
+    api.post<FiscalYear & { closing_entry: number | null; net_profit: number }>(
+      `businesses/${businessId}/fiscal-years/${yearId}/close/`,
+      {},
+    ),
+  reopenFiscalYear: (businessId: number, yearId: number) =>
+    api.post<FiscalYear & { removed_closing_entries: number }>(
+      `businesses/${businessId}/fiscal-years/${yearId}/reopen/`,
+      {},
+    ),
   applyChart: (businessId: number) =>
     api.post<{ created: number; existing: number }>(
       `businesses/${businessId}/apply-chart/`,
