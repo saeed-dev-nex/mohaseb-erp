@@ -4,7 +4,7 @@
 [Keep a Changelog](https://keepachangelog.com/) و نسخه‌بندی بر اساس
 [Semantic Versioning](https://semver.org/) است؛ منبع واحد نسخه فایل `VERSION` است.
 
-## [Unreleased]
+## [1.1.4] - 2026-12-01
 
 - **رفع بن‌بست ۴۰۰ در حسابداری:** اگر هدر کسب‌وکار جاری به
   بک‌اند نمی‌رسید (حافظهٔ مرورگر پاک یا کهنه، خروج از تب دیگر
