@@ -18,7 +18,7 @@ from ..serializers import BillOfMaterialsSerializer, ProductionOrderSerializer
 from ..services.accounting import retry_on_number_conflict
 from ..services.inventory import get_default_warehouse
 from ..services.production import cancel_production_order, complete_production_order
-from .accounting import _require_business, _require_write
+from .accounting import _require_business, _require_fiscal_year_open, _require_write
 from .common import HasBusinessModuleAccess
 
 
@@ -95,8 +95,12 @@ class ProductionOrderViewSet(viewsets.ModelViewSet):
         from .accounting import _resolve_fiscal_year
 
         fiscal_year = _resolve_fiscal_year(business, request.data.get('fiscal_year'))
+        _require_fiscal_year_open(fiscal_year)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        order_date = serializer.validated_data.get('date')
+        if order_date and not (fiscal_year.start_date <= order_date <= fiscal_year.end_date):
+            raise ValidationError({'date': 'تاریخ دستور تولید باید داخل بازهٔ سال مالی انتخاب‌شده باشد.'})
         product = serializer.validated_data.get('product')
         if product is not None and product.business_id != business.id:
             raise ValidationError({'product': 'محصول متعلق به این کسب‌وکار نیست.'})
@@ -148,6 +152,9 @@ class ProductionOrderViewSet(viewsets.ModelViewSet):
     def complete(self, request, pk=None):
         order = self.get_object()
         _require_write(request, order.business)
+        # Production writes no journal, so the closed-year guard in
+        # create_posted_entry never fires — enforce the lock here.
+        _require_fiscal_year_open(order.fiscal_year)
         try:
             complete_production_order(order, user=request.user)
         except ValueError as exc:
@@ -159,6 +166,7 @@ class ProductionOrderViewSet(viewsets.ModelViewSet):
     def cancel(self, request, pk=None):
         order = self.get_object()
         _require_write(request, order.business)
+        _require_fiscal_year_open(order.fiscal_year)
         try:
             cancel_production_order(order)
         except ValueError as exc:

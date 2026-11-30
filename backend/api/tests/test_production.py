@@ -157,3 +157,54 @@ class ProductionTests(TestCase):
         )
         self.assertEqual(completed.status_code, 400)
         self.assertEqual(current_stock(self.comp_a), Decimal(100))
+
+    def _close_year(self):
+        fy = self.business.current_fiscal_year
+        fy.is_closed = True
+        fy.save(update_fields=['is_closed'])
+        return fy
+
+    def test_closed_year_blocks_create_complete_and_cancel(self):
+        self._make_bom()
+        order = self._make_order('10')
+        completed_order = self._make_order('5')
+        done = self.client.post(
+            f"/api/production-orders/{completed_order['id']}/complete/", {}, format='json', **self.headers,
+        )
+        assert done.status_code == 200, done.content
+        fy = self._close_year()
+
+        created = self.client.post(
+            '/api/production-orders/',
+            {
+                'product': self.finished.id, 'quantity': '1', 'fiscal_year': fy.id,
+                'date': (fy.start_date + timedelta(days=20)).isoformat(),
+            },
+            format='json', **self.headers,
+        )
+        self.assertEqual(created.status_code, 400)
+
+        completed = self.client.post(
+            f"/api/production-orders/{order['id']}/complete/", {}, format='json', **self.headers,
+        )
+        self.assertEqual(completed.status_code, 400)
+        self.assertEqual(current_stock(self.finished), Decimal(5))
+
+        cancelled = self.client.post(
+            f"/api/production-orders/{completed_order['id']}/cancel/", {}, format='json', **self.headers,
+        )
+        self.assertEqual(cancelled.status_code, 400)
+        self.assertEqual(current_stock(self.finished), Decimal(5))
+
+    def test_order_date_outside_fiscal_year_rejected(self):
+        self._make_bom()
+        fy = self.business.current_fiscal_year
+        created = self.client.post(
+            '/api/production-orders/',
+            {
+                'product': self.finished.id, 'quantity': '1',
+                'date': (fy.start_date - timedelta(days=10)).isoformat(),
+            },
+            format='json', **self.headers,
+        )
+        self.assertEqual(created.status_code, 400)
