@@ -36,6 +36,8 @@ const Chat = lazy(() => import("./pages/Chat"));
 const AccountingPage = lazy(() => import("./pages/AccountingPage"));
 const InventoryPage = lazy(() => import("./pages/InventoryPage"));
 const ProductionPage = lazy(() => import("./pages/ProductionPage"));
+const PosPage = lazy(() => import("./pages/PosPage"));
+const HrPage = lazy(() => import("./pages/HrPage"));
 const PayrollPage = lazy(() => import("./pages/PayrollPage"));
 const TaxPage = lazy(() => import("./pages/TaxPage"));
 const AssetsPage = lazy(() => import("./pages/AssetsPage"));
@@ -280,12 +282,32 @@ function App() {
                 }
               />
 
+              {/* Restaurant POS: tables + open orders */}
+              <Route
+                path="pos"
+                element={
+                  <ModuleRoute module="invoices">
+                    <PosPage />
+                  </ModuleRoute>
+                }
+              />
+
               {/* Personnel & payroll (ERP phase 3) */}
               <Route
                 path="payroll"
                 element={
                   <ModuleRoute module="payroll">
                     <PayrollPage />
+                  </ModuleRoute>
+                }
+              />
+
+              {/* Human resources: leave, attendance, shifts */}
+              <Route
+                path="hr"
+                element={
+                  <ModuleRoute module="payroll">
+                    <HrPage />
                   </ModuleRoute>
                 }
               />

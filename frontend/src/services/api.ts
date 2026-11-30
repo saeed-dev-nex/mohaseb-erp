@@ -958,6 +958,123 @@ export const productionAPI = {
     api.post<ProductionOrder>(`production-orders/${id}/cancel/`, {}),
 };
 
+// ---- Restaurant POS (صندوق رستوران) ----
+export interface RestaurantTable {
+  id: number;
+  business: number;
+  name: string;
+  capacity: number;
+  is_active: boolean;
+  sort_order: number;
+  open_order_total: number | null;
+}
+
+export interface PosOrderLine {
+  id?: number;
+  service?: number | null;
+  product?: number | null;
+  title: string;
+  quantity: number;
+  unit_price: number;
+  total?: number;
+}
+
+export interface PosOrder {
+  id: number;
+  business: number;
+  fiscal_year: number;
+  table: number | null;
+  table_name: string;
+  order_type: "dine_in" | "takeaway" | "delivery";
+  order_type_display: string;
+  status: "open" | "paid" | "cancelled";
+  status_display: string;
+  discount: number;
+  note: string;
+  invoice: number | null;
+  invoice_number: string | null;
+  lines: PosOrderLine[];
+  subtotal: number;
+  total: number;
+  created_at: string;
+}
+
+export const posAPI = {
+  tables: () => api.get<RestaurantTable[]>("pos-tables/"),
+  createTable: (data: Payload) =>
+    api.post<RestaurantTable>("pos-tables/", data),
+  deleteTable: (id: number) => api.delete(`pos-tables/${id}/`),
+  openOrders: () =>
+    api.get<{ results: PosOrder[] }>("pos-orders/", {
+      params: { status: "open" },
+    }),
+  createOrder: (data: Payload) => api.post<PosOrder>("pos-orders/", data),
+  updateOrder: (id: number, data: Payload) =>
+    api.put<PosOrder>(`pos-orders/${id}/`, data),
+  payOrder: (id: number) => api.post<PosOrder>(`pos-orders/${id}/pay/`, {}),
+  cancelOrder: (id: number) =>
+    api.post<PosOrder>(`pos-orders/${id}/cancel/`, {}),
+};
+
+// ---- Human resources (منابع انسانی) ----
+export interface WorkShift {
+  id: number;
+  business: number;
+  name: string;
+  start_time: string;
+  end_time: string;
+  is_active: boolean;
+}
+
+export interface LeaveRequest {
+  id: number;
+  business: number;
+  staff: number;
+  staff_name: string;
+  leave_type: "annual" | "sick" | "unpaid" | "other";
+  leave_type_display: string;
+  start_date: string;
+  end_date: string;
+  days: number;
+  status: "pending" | "approved" | "rejected";
+  status_display: string;
+  reason: string;
+}
+
+export interface AttendanceRecord {
+  id: number;
+  business: number;
+  staff: number;
+  staff_name: string;
+  date: string;
+  check_in: string | null;
+  check_out: string | null;
+  worked_minutes: number | null;
+  shift: number | null;
+  shift_name: string | null;
+  note: string;
+}
+
+export const hrAPI = {
+  shifts: () => api.get<WorkShift[]>("hr/shifts/"),
+  createShift: (data: Payload) => api.post<WorkShift>("hr/shifts/", data),
+  deleteShift: (id: number) => api.delete(`hr/shifts/${id}/`),
+  leaveRequests: () =>
+    api.get<{ results: LeaveRequest[] }>("hr/leave-requests/"),
+  createLeave: (data: Payload) =>
+    api.post<LeaveRequest>("hr/leave-requests/", data),
+  approveLeave: (id: number) =>
+    api.post<LeaveRequest>(`hr/leave-requests/${id}/approve/`, {}),
+  rejectLeave: (id: number) =>
+    api.post<LeaveRequest>(`hr/leave-requests/${id}/reject/`, {}),
+  deleteLeave: (id: number) => api.delete(`hr/leave-requests/${id}/`),
+  attendance: () =>
+    api.get<{ results: AttendanceRecord[] }>("hr/attendance/"),
+  createAttendance: (data: Payload) =>
+    api.post<AttendanceRecord>("hr/attendance/", data),
+  deleteAttendance: (id: number) => api.delete(`hr/attendance/${id}/`),
+};
+
 // ---- Personnel & payroll (ERP phase 3) ----
 export interface EmploymentProfile {
   id: number;

@@ -28,6 +28,8 @@ from .payroll import (
     PayslipViewSet,
 )
 from .production import BillOfMaterialsViewSet, ProductionOrderViewSet
+from .pos import PosOrderViewSet, RestaurantTableViewSet
+from .hr import AttendanceRecordViewSet, LeaveRequestViewSet, WorkShiftViewSet
 from .tax import (
     DepreciationRunViewSet, FixedAssetViewSet, MoadianSubmissionViewSet,
     SeasonalReportView, TaxSettingsView, VatReportView,

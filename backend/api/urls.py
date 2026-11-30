@@ -13,6 +13,8 @@ from .views import (
     WarehouseViewSet, ProductViewSet, ProductCategoryViewSet, PurchaseInvoiceViewSet, KardexView, StockAdjustView,
     StockTransferViewSet, StockCountViewSet, InventoryAlertsView, InventorySettingsView,
     BillOfMaterialsViewSet, ProductionOrderViewSet,
+    RestaurantTableViewSet, PosOrderViewSet,
+    WorkShiftViewSet, LeaveRequestViewSet, AttendanceRecordViewSet,
     EmploymentProfileViewSet, PayrollPeriodViewSet, PayrollSettingsView, PayslipViewSet,
     TaxSettingsView, VatReportView, SeasonalReportView, MoadianSubmissionViewSet,
     FixedAssetViewSet, DepreciationRunViewSet,
@@ -61,6 +63,11 @@ router.register(r'stock-transfers', StockTransferViewSet, basename='stock-transf
 router.register(r'stock-counts', StockCountViewSet, basename='stock-count')
 router.register(r'boms', BillOfMaterialsViewSet, basename='bom')
 router.register(r'production-orders', ProductionOrderViewSet, basename='production-order')
+router.register(r'pos-tables', RestaurantTableViewSet, basename='pos-table')
+router.register(r'pos-orders', PosOrderViewSet, basename='pos-order')
+router.register(r'hr/shifts', WorkShiftViewSet, basename='hr-shift')
+router.register(r'hr/leave-requests', LeaveRequestViewSet, basename='hr-leave')
+router.register(r'hr/attendance', AttendanceRecordViewSet, basename='hr-attendance')
 router.register(r'employment-profiles', EmploymentProfileViewSet, basename='employment-profile')
 router.register(r'payroll-periods', PayrollPeriodViewSet, basename='payroll-period')
 router.register(r'payslips', PayslipViewSet, basename='payslip')

@@ -47,6 +47,8 @@ def _module_for_path(path):
           '/api/payroll/settings/'), 'payroll'),
         (('/api/tax/', '/api/moadian-submissions/'), 'tax'),
         (('/api/fixed-assets/', '/api/depreciation-runs/'), 'assets'),
+        (('/api/pos-tables/', '/api/pos-orders/'), 'invoices'),
+        (('/api/hr/',), 'payroll'),
     )
     for group, module in prefixes:
         if any(path.startswith(prefix) for prefix in group):

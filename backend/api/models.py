@@ -1728,6 +1728,286 @@ class ProductionConsumption(models.Model):
 
 
 # ---------------------------------------------------------------------------
+# Mohaseb ERP — restaurant POS (صندوق رستوران): tables + open orders.
+#
+# A PosOrder is the operational layer over sales invoices: an open
+# order collects menu lines against a table (or takeaway/delivery);
+# paying it creates a paid Invoice (custom_fields carry the table /
+# order-type extras the restaurant invoice profile declares) and posts
+# it through the normal sale path, so revenue, COGS and stock behave
+# exactly like any other sale.
+# ---------------------------------------------------------------------------
+
+
+class RestaurantTable(models.Model):
+    """میز رستوران/کافه."""
+
+    business = models.ForeignKey(
+        Business, on_delete=models.PROTECT, related_name='restaurant_tables',
+        verbose_name='کسب‌وکار',
+    )
+    name = models.CharField(max_length=100, verbose_name='نام/شماره میز')
+    capacity = models.PositiveIntegerField(default=4, verbose_name='ظرفیت (نفر)')
+    is_active = models.BooleanField(default=True, verbose_name='فعال')
+    sort_order = models.PositiveIntegerField(default=0, verbose_name='ترتیب نمایش')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+        verbose_name = 'میز رستوران'
+        verbose_name_plural = 'میزهای رستوران'
+        constraints = [
+            models.UniqueConstraint(fields=['business', 'name'], name='unique_table_name_per_business'),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class PosOrder(models.Model):
+    """سفارش باز صندوق — با پرداخت به فاکتور فروش تبدیل می‌شود."""
+
+    ORDER_TYPE_CHOICES = [
+        ('dine_in', 'سالن'),
+        ('takeaway', 'بیرون‌بر'),
+        ('delivery', 'پیک'),
+    ]
+    STATUS_CHOICES = [
+        ('open', 'باز'),
+        ('paid', 'پرداخت‌شده'),
+        ('cancelled', 'لغوشده'),
+    ]
+
+    business = models.ForeignKey(
+        Business, on_delete=models.PROTECT, related_name='pos_orders',
+        verbose_name='کسب‌وکار',
+    )
+    fiscal_year = models.ForeignKey(
+        FiscalYear, on_delete=models.PROTECT, related_name='pos_orders',
+        verbose_name='سال مالی',
+    )
+    table = models.ForeignKey(
+        RestaurantTable, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='pos_orders', verbose_name='میز',
+    )
+    order_type = models.CharField(
+        max_length=10, choices=ORDER_TYPE_CHOICES, default='dine_in',
+        verbose_name='نوع سفارش',
+    )
+    status = models.CharField(
+        max_length=10, choices=STATUS_CHOICES, default='open', verbose_name='وضعیت',
+    )
+    discount = models.DecimalField(
+        max_digits=15, decimal_places=0, default=0,
+        validators=[MinValueValidator(0)], verbose_name='تخفیف',
+    )
+    note = models.CharField(max_length=500, blank=True, default='', verbose_name='توضیح')
+    invoice = models.ForeignKey(
+        'Invoice', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='pos_orders', verbose_name='فاکتور فروش',
+    )
+    opened_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='pos_orders', verbose_name='ثبت‌کننده',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'سفارش صندوق'
+        verbose_name_plural = 'سفارش‌های صندوق'
+
+    def __str__(self):
+        return f'سفارش صندوق {self.id}'
+
+    @property
+    def subtotal(self):
+        return sum((line.total for line in self.lines.all()), Decimal(0))
+
+    @property
+    def total(self):
+        return max(self.subtotal - (self.discount or Decimal(0)), Decimal(0))
+
+
+class PosOrderLine(models.Model):
+    """یک قلم سفارش صندوق — خدمت (قلم منو) یا کالای انباری."""
+
+    order = models.ForeignKey(
+        PosOrder, on_delete=models.CASCADE, related_name='lines',
+        verbose_name='سفارش',
+    )
+    service = models.ForeignKey(
+        'Service', on_delete=models.SET_NULL, null=True, blank=True,
+        verbose_name='خدمت / قلم منو',
+    )
+    product = models.ForeignKey(
+        'Product', on_delete=models.SET_NULL, null=True, blank=True,
+        verbose_name='کالا',
+    )
+    title = models.CharField(max_length=255, verbose_name='عنوان')
+    quantity = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1)], verbose_name='تعداد',
+    )
+    unit_price = models.DecimalField(
+        max_digits=15, decimal_places=0, default=0,
+        validators=[MinValueValidator(0)], verbose_name='مبلغ واحد',
+    )
+
+    class Meta:
+        ordering = ['id']
+        verbose_name = 'قلم سفارش صندوق'
+        verbose_name_plural = 'اقلام سفارش صندوق'
+
+    def save(self, *args, **kwargs):
+        if not self.title:
+            if self.service_id:
+                self.title = self.service.title
+            elif self.product_id:
+                self.title = self.product.name
+        super().save(*args, **kwargs)
+
+    @property
+    def total(self):
+        return self.unit_price * self.quantity
+
+
+# ---------------------------------------------------------------------------
+# Mohaseb ERP — human resources (منابع انسانی): shifts, leave, attendance.
+#
+# Payroll (phase 3) already owns contracts and payslips; HR adds the
+# operational records around them. A staff member counts as personnel
+# of a business through their EmploymentProfile — HR records validate
+# that link so leave/attendance never attach to outsiders. Approved
+# leave is reported for payroll preparation; payslip math is unchanged.
+# ---------------------------------------------------------------------------
+
+
+class WorkShift(models.Model):
+    """شیفت کاری — تعریف ساعت شروع و پایان برای حضور و غیاب."""
+
+    business = models.ForeignKey(
+        Business, on_delete=models.PROTECT, related_name='work_shifts',
+        verbose_name='کسب‌وکار',
+    )
+    name = models.CharField(max_length=100, verbose_name='نام شیفت')
+    start_time = models.TimeField(verbose_name='ساعت شروع')
+    end_time = models.TimeField(verbose_name='ساعت پایان')
+    is_active = models.BooleanField(default=True, verbose_name='فعال')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['id']
+        verbose_name = 'شیفت کاری'
+        verbose_name_plural = 'شیفت‌های کاری'
+        constraints = [
+            models.UniqueConstraint(fields=['business', 'name'], name='unique_shift_name_per_business'),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class LeaveRequest(models.Model):
+    """درخواست مرخصی پرسنل — گردش تأیید مدیر."""
+
+    LEAVE_TYPE_CHOICES = [
+        ('annual', 'استحقاقی'),
+        ('sick', 'استعلاجی'),
+        ('unpaid', 'بدون حقوق'),
+        ('other', 'سایر'),
+    ]
+    STATUS_CHOICES = [
+        ('pending', 'در انتظار بررسی'),
+        ('approved', 'تأییدشده'),
+        ('rejected', 'ردشده'),
+    ]
+
+    business = models.ForeignKey(
+        Business, on_delete=models.PROTECT, related_name='leave_requests',
+        verbose_name='کسب‌وکار',
+    )
+    staff = models.ForeignKey(
+        'Staff', on_delete=models.PROTECT, related_name='leave_requests',
+        verbose_name='پرسنل',
+    )
+    leave_type = models.CharField(
+        max_length=10, choices=LEAVE_TYPE_CHOICES, default='annual',
+        verbose_name='نوع مرخصی',
+    )
+    start_date = models.DateField(verbose_name='از تاریخ')
+    end_date = models.DateField(verbose_name='تا تاریخ')
+    status = models.CharField(
+        max_length=10, choices=STATUS_CHOICES, default='pending', verbose_name='وضعیت',
+    )
+    reason = models.CharField(max_length=500, blank=True, default='', verbose_name='دلیل')
+    decided_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='decided_leave_requests', verbose_name='بررسی‌کننده',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-start_date', '-id']
+        verbose_name = 'درخواست مرخصی'
+        verbose_name_plural = 'درخواست‌های مرخصی'
+
+    def __str__(self):
+        return f'مرخصی {self.staff} — {self.start_date}'
+
+    @property
+    def days(self):
+        return (self.end_date - self.start_date).days + 1
+
+
+class AttendanceRecord(models.Model):
+    """رکورد حضور روزانهٔ پرسنل — ورود/خروج و شیفت."""
+
+    business = models.ForeignKey(
+        Business, on_delete=models.PROTECT, related_name='attendance_records',
+        verbose_name='کسب‌وکار',
+    )
+    staff = models.ForeignKey(
+        'Staff', on_delete=models.PROTECT, related_name='attendance_records',
+        verbose_name='پرسنل',
+    )
+    date = models.DateField(verbose_name='تاریخ')
+    check_in = models.TimeField(null=True, blank=True, verbose_name='ساعت ورود')
+    check_out = models.TimeField(null=True, blank=True, verbose_name='ساعت خروج')
+    shift = models.ForeignKey(
+        WorkShift, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='attendance_records', verbose_name='شیفت',
+    )
+    note = models.CharField(max_length=500, blank=True, default='', verbose_name='توضیح')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-date', 'staff__name']
+        verbose_name = 'رکورد حضور'
+        verbose_name_plural = 'رکوردهای حضور و غیاب'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['business', 'staff', 'date'], name='unique_attendance_per_staff_day',
+            ),
+        ]
+
+    def __str__(self):
+        return f'حضور {self.staff} — {self.date}'
+
+    @property
+    def worked_minutes(self):
+        if not self.check_in or not self.check_out:
+            return None
+        start = self.check_in.hour * 60 + self.check_in.minute
+        end = self.check_out.hour * 60 + self.check_out.minute
+        return end - start if end >= start else None
+
+
+# ---------------------------------------------------------------------------
 # Mohaseb ERP — personnel & payroll (phase 3)
 #
 # A Staff member gains an EmploymentProfile per business (contract and
