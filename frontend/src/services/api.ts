@@ -841,6 +841,8 @@ export const inventoryAPI = {
     api.patch<Product>(`products/${id}/`, data),
   deleteProduct: (id: number) => api.delete(`products/${id}/`),
   categories: () => api.get<ProductCategory[]>("product-categories/"),
+  generateBarcode: () =>
+    api.get<{ barcode: string }>("products/generate-barcode/"),
   createCategory: (data: { name: string; parent?: number | null }) =>
     api.post<ProductCategory>("product-categories/", data),
   updateCategory: (

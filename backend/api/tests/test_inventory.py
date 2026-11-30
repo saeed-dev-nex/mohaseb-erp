@@ -62,6 +62,35 @@ class InventoryTests(TestCase):
         self.product.refresh_from_db()
         return Product.objects.get(id=self.product.id).current_stock
 
+    def test_generate_barcode_is_unique_sequential_ean13(self):
+        from api.services.inventory import ean13_check_digit
+
+        # Known EAN-13 vector: 400638133393 -> check digit 1.
+        self.assertEqual(ean13_check_digit('400638133393'), '1')
+
+        first = self.client.get(
+            '/api/products/generate-barcode/', **self.headers,
+        )
+        self.assertEqual(first.status_code, 200, first.content)
+        barcode = first.data['barcode']
+        self.assertEqual(len(barcode), 13)
+        self.assertTrue(barcode.startswith('200'))
+        self.assertEqual(ean13_check_digit(barcode[:12]), barcode[12])
+
+        created = self.client.post(
+            '/api/products/',
+            {'name': 'کالای بارکدی', 'barcode': barcode},
+            format='json', **self.headers,
+        )
+        assert created.status_code == 201, created.content
+        second = self.client.get(
+            '/api/products/generate-barcode/', **self.headers,
+        )
+        self.assertNotEqual(second.data['barcode'], barcode)
+        self.assertEqual(
+            int(second.data['barcode'][3:12]), int(barcode[3:12]) + 1,
+        )
+
     def test_purchase_post_moves_stock_and_writes_journal(self):
         purchase = self._buy(10, 1000)
         self.assertEqual(purchase['status'], 'posted')

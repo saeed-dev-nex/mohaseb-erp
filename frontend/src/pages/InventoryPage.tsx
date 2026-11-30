@@ -67,6 +67,7 @@ export default function InventoryPage() {
     sale_price: "",
     barcode: "",
     tax_id: "",
+    category: "",
     min_stock: "",
     reorder_point: "",
     max_stock: "",
@@ -181,6 +182,7 @@ export default function InventoryPage() {
         sale_price: Number(newProduct.sale_price) || 0,
         barcode: newProduct.barcode,
         tax_id: newProduct.tax_id,
+        category: newProduct.category ? Number(newProduct.category) : null,
         min_stock: Number(newProduct.min_stock) || 0,
         reorder_point: Number(newProduct.reorder_point) || 0,
         max_stock: Number(newProduct.max_stock) || 0,
@@ -195,6 +197,7 @@ export default function InventoryPage() {
         sale_price: "",
         barcode: "",
         tax_id: "",
+        category: "",
         min_stock: "",
         reorder_point: "",
         max_stock: "",
@@ -206,6 +209,35 @@ export default function InventoryPage() {
       load();
     } catch {
       setMessage("خطا در ساخت کالا (کد تکراری؟)");
+    }
+  };
+
+  const [newCategoryName, setNewCategoryName] = useState("");
+
+  const createCategoryQuick = async () => {
+    const name = newCategoryName.trim();
+    if (!name) return;
+    try {
+      const res = await inventoryAPI.createCategory({
+        name,
+        parent: newProduct.category ? Number(newProduct.category) : null,
+      });
+      const refreshed = await inventoryAPI.categories();
+      setCategories(refreshed.data);
+      setNewProduct({ ...newProduct, category: String(res.data.id) });
+      setNewCategoryName("");
+      setMessage("دسته‌بندی ساخته شد.");
+    } catch {
+      setMessage("خطا در ساخت دسته‌بندی");
+    }
+  };
+
+  const fillAutoBarcode = async () => {
+    try {
+      const res = await inventoryAPI.generateBarcode();
+      setNewProduct({ ...newProduct, barcode: res.data.barcode });
+    } catch {
+      setMessage("خطا در تولید بارکد");
     }
   };
 
@@ -748,14 +780,24 @@ export default function InventoryPage() {
                 })
               }
             />
-            <input
-              className={inp}
-              placeholder="بارکد"
-              value={newProduct.barcode}
-              onChange={(e) =>
-                setNewProduct({ ...newProduct, barcode: e.target.value })
-              }
-            />
+            <div className="flex gap-1">
+              <input
+                className={inp}
+                placeholder="بارکد"
+                value={newProduct.barcode}
+                onChange={(e) =>
+                  setNewProduct({ ...newProduct, barcode: e.target.value })
+                }
+              />
+              <button
+                type="button"
+                className="shrink-0 px-2 rounded-xl bg-slate-700/60 text-slate-200 text-xs"
+                title="تولید بارکد داخلی خودکار (EAN-13)"
+                onClick={fillAutoBarcode}
+              >
+                خودکار
+              </button>
+            </div>
             <input
               className={inp}
               placeholder="شناسهٔ مالیاتی کالا (۱۳ رقمی)"
@@ -769,6 +811,36 @@ export default function InventoryPage() {
                 })
               }
             />
+          </div>
+          <div className="flex flex-wrap gap-2 items-end mb-2">
+            <select
+              className={`${inp} !w-64`}
+              value={newProduct.category}
+              onChange={(e) =>
+                setNewProduct({ ...newProduct, category: e.target.value })
+              }
+            >
+              <option value="">دسته‌بندی کالا (بدون دسته)</option>
+              {flattenCategories(categories).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {" ".repeat(c.depth)}
+                  {c.path}
+                </option>
+              ))}
+            </select>
+            <input
+              className={`${inp} !w-56`}
+              placeholder="نام دستهٔ جدید"
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+            />
+            <button
+              type="button"
+              className="px-3 py-2.5 rounded-xl bg-slate-700/60 text-slate-200 text-xs"
+              onClick={createCategoryQuick}
+            >
+              + ساخت دسته (زیرمجموعهٔ دستهٔ انتخابی)
+            </button>
           </div>
           <div className="grid sm:grid-cols-5 gap-2 items-end">
             <input

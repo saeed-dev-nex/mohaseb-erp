@@ -157,6 +157,14 @@ class ProductViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(category_id__in=subtree)
         return queryset
 
+    @action(detail=False, methods=['get'], url_path='generate-barcode')
+    def generate_barcode(self, request):
+        """Suggest the next free internal EAN-13 barcode (prefix 200)."""
+        business = _require_business(request)
+        from ..services.inventory import generate_internal_barcode
+
+        return Response({'barcode': generate_internal_barcode(business)})
+
     def _guard_category(self, serializer, business):
         category = serializer.validated_data.get('category')
         if category is not None and category.business_id != business.id:

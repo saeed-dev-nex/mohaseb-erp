@@ -39,6 +39,42 @@ def current_stock(product):
     return total
 
 
+def ean13_check_digit(first_twelve):
+    """EAN-13 check digit over the first 12 digits."""
+    total = sum(
+        int(digit) * (1 if index % 2 == 0 else 3)
+        for index, digit in enumerate(first_twelve)
+    )
+    return str((10 - total % 10) % 10)
+
+
+def generate_internal_barcode(business):
+    """Next free internal EAN-13 barcode for the business.
+
+    Prefix 200 is the GS1 in-store/internal range, so generated
+    codes never collide with manufacturer barcodes. The serial is
+    sequential per business (mirroring the auto product-code
+    scheme) and skips every barcode already in use.
+    """
+    used = set(
+        business.products.exclude(barcode='')
+        .values_list('barcode', flat=True)
+    )
+    serials = [
+        int(barcode[3:12])
+        for barcode in used
+        if len(barcode) == 13 and barcode.startswith('200')
+        and barcode[3:12].isdigit()
+    ]
+    serial = (max(serials) + 1) if serials else 1
+    while True:
+        base = f'200{serial:09d}'
+        candidate = base + ean13_check_digit(base)
+        if candidate not in used:
+            return candidate
+        serial += 1
+
+
 def warehouse_stock(product, warehouse):
     """Current quantity of *product* in one warehouse."""
     from ..models import StockMovement
