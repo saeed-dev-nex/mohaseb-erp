@@ -111,7 +111,9 @@ export default function FinancialStatements() {
             </option>
           ))}
         </select>
-        {loading && <span className="text-xs text-slate-500">در حال بارگذاری…</span>}
+        {loading && (
+          <span className="text-xs text-slate-500">در حال بارگذاری…</span>
+        )}
       </div>
 
       {error && (
@@ -122,19 +124,27 @@ export default function FinancialStatements() {
 
       {/* صورت سود و زیان */}
       <section className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-5">
-        <h3 className="text-lg font-bold text-white mb-4">📑 صورت سود و زیان</h3>
+        <h3 className="text-lg font-bold text-white mb-4">
+          📑 صورت سود و زیان
+        </h3>
         {income && (
           <>
-            <h4 className="text-sm font-semibold text-emerald-400 mb-2">درآمدها</h4>
+            <h4 className="text-sm font-semibold text-emerald-400 mb-2">
+              درآمدها
+            </h4>
             {income.income_sections.length === 0 && (
               <p className="text-slate-500 text-sm mb-4">درآمدی ثبت نشده است</p>
             )}
             {income.income_sections.map((s) => (
               <SectionTable key={s.code} section={s} />
             ))}
-            <h4 className="text-sm font-semibold text-amber-400 mb-2 mt-5">هزینه‌ها</h4>
+            <h4 className="text-sm font-semibold text-amber-400 mb-2 mt-5">
+              هزینه‌ها
+            </h4>
             {income.expense_sections.length === 0 && (
-              <p className="text-slate-500 text-sm mb-4">هزینه‌ای ثبت نشده است</p>
+              <p className="text-slate-500 text-sm mb-4">
+                هزینه‌ای ثبت نشده است
+              </p>
             )}
             {income.expense_sections.map((s) => (
               <SectionTable key={s.code} section={s} />
@@ -184,21 +194,29 @@ export default function FinancialStatements() {
         {sheet && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div>
-              <h4 className="text-sm font-semibold text-blue-400 mb-2">دارایی‌ها</h4>
+              <h4 className="text-sm font-semibold text-blue-400 mb-2">
+                دارایی‌ها
+              </h4>
               {sheet.asset_sections.map((s) => (
                 <SectionTable key={s.code} section={s} />
               ))}
               <div className="flex items-center justify-between px-3 py-2 bg-blue-500/10 border border-blue-500/30 rounded-lg">
-                <span className="text-sm font-bold text-blue-300">جمع دارایی‌ها</span>
+                <span className="text-sm font-bold text-blue-300">
+                  جمع دارایی‌ها
+                </span>
                 <span className="text-sm font-bold text-blue-200">
                   {fmt(sheet.total_assets)}
                 </span>
               </div>
             </div>
             <div>
-              <h4 className="text-sm font-semibold text-amber-400 mb-2">بدهی‌ها</h4>
+              <h4 className="text-sm font-semibold text-amber-400 mb-2">
+                بدهی‌ها
+              </h4>
               {sheet.liability_sections.length === 0 && (
-                <p className="text-slate-500 text-sm mb-4">بدهی‌ای ثبت نشده است</p>
+                <p className="text-slate-500 text-sm mb-4">
+                  بدهی‌ای ثبت نشده است
+                </p>
               )}
               {sheet.liability_sections.map((s) => (
                 <SectionTable key={s.code} section={s} />
@@ -214,7 +232,10 @@ export default function FinancialStatements() {
                   جمع بدهی‌ها و حقوق مالکانه
                 </span>
                 <span className="text-sm font-bold text-violet-200">
-                  {fmt(Number(sheet.total_liabilities) + Number(sheet.total_equity))}
+                  {fmt(
+                    Number(sheet.total_liabilities) +
+                      Number(sheet.total_equity),
+                  )}
                 </span>
               </div>
             </div>

@@ -46,7 +46,12 @@ const BASE_NAV_GROUPS: NavGroup[] = [
         module: "invoices",
       },
       { to: "/reports", label: "گزارشات", icon: "📈", module: "reports" },
-      { to: "/audit-log", label: "سابقهٔ تغییرات", icon: "🕘", module: "reports" },
+      {
+        to: "/audit-log",
+        label: "سابقهٔ تغییرات",
+        icon: "🕘",
+        module: "reports",
+      },
     ],
   },
   {

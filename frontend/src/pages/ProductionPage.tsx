@@ -100,7 +100,9 @@ export default function ProductionPage() {
     };
     if (
       action !== "complete" &&
-      !window.confirm(`از ${labels[action]} شمارهٔ ${fmt(order.number)} مطمئن هستید؟`)
+      !window.confirm(
+        `از ${labels[action]} شمارهٔ ${fmt(order.number)} مطمئن هستید؟`,
+      )
     )
       return;
     try {
@@ -129,8 +131,7 @@ export default function ProductionPage() {
           product: bomForm.product,
           lines,
         });
-      else
-        await productionAPI.createBom({ product: bomForm.product, lines });
+      else await productionAPI.createBom({ product: bomForm.product, lines });
       setMessage("فرمول ساخت ذخیره شد.");
       setBomForm({
         id: null,
@@ -469,7 +470,8 @@ export default function ProductionPage() {
                       <button
                         className="text-red-400 hover:text-red-300 text-xs"
                         onClick={async () => {
-                          if (!window.confirm("این فرمول ساخت حذف شود؟")) return;
+                          if (!window.confirm("این فرمول ساخت حذف شود؟"))
+                            return;
                           try {
                             await productionAPI.deleteBom(bom.id);
                             load();

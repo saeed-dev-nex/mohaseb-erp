@@ -948,8 +948,7 @@ export const productionAPI = {
   updateBom: (id: number, data: Payload) =>
     api.put<BillOfMaterials>(`boms/${id}/`, data),
   deleteBom: (id: number) => api.delete(`boms/${id}/`),
-  orders: () =>
-    api.get<{ results: ProductionOrder[] }>("production-orders/"),
+  orders: () => api.get<{ results: ProductionOrder[] }>("production-orders/"),
   createOrder: (data: Payload) =>
     api.post<ProductionOrder>("production-orders/", data),
   deleteOrder: (id: number) => api.delete(`production-orders/${id}/`),
@@ -1069,8 +1068,7 @@ export const hrAPI = {
   rejectLeave: (id: number) =>
     api.post<LeaveRequest>(`hr/leave-requests/${id}/reject/`, {}),
   deleteLeave: (id: number) => api.delete(`hr/leave-requests/${id}/`),
-  attendance: () =>
-    api.get<{ results: AttendanceRecord[] }>("hr/attendance/"),
+  attendance: () => api.get<{ results: AttendanceRecord[] }>("hr/attendance/"),
   createAttendance: (data: Payload) =>
     api.post<AttendanceRecord>("hr/attendance/", data),
   deleteAttendance: (id: number) => api.delete(`hr/attendance/${id}/`),

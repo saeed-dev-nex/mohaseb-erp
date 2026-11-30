@@ -127,9 +127,13 @@ export default function PosPage() {
     if (!draft) return;
     const lines = [...draft.lines];
     const idx = lines.findIndex(
-      (l) => l.service === item.service && l.product === item.product && item.title === l.title,
+      (l) =>
+        l.service === item.service &&
+        l.product === item.product &&
+        item.title === l.title,
     );
-    if (idx >= 0) lines[idx] = { ...lines[idx], quantity: lines[idx].quantity + 1 };
+    if (idx >= 0)
+      lines[idx] = { ...lines[idx], quantity: lines[idx].quantity + 1 };
     else
       lines.push({
         service: item.service ?? null,
@@ -144,7 +148,10 @@ export default function PosPage() {
   const draftSubtotal = draft
     ? draft.lines.reduce((s, l) => s + l.quantity * Number(l.unit_price), 0)
     : 0;
-  const draftTotal = Math.max(draftSubtotal - (Number(draft?.discount) || 0), 0);
+  const draftTotal = Math.max(
+    draftSubtotal - (Number(draft?.discount) || 0),
+    0,
+  );
 
   const saveDraft = async (): Promise<PosOrder | null> => {
     if (!draft) return null;
@@ -268,7 +275,9 @@ export default function PosPage() {
           <div className="flex gap-2">
             <Button
               variant="outline"
-              onClick={() => setDraft({ ...emptyDraft(), orderType: "takeaway" })}
+              onClick={() =>
+                setDraft({ ...emptyDraft(), orderType: "takeaway" })
+              }
             >
               + سفارش بیرون‌بر / پیک
             </Button>
@@ -324,7 +333,7 @@ export default function PosPage() {
               <div className="flex items-center justify-between">
                 <h2 className="text-white font-semibold">
                   {draft.table
-                    ? tables.find((t) => t.id === draft.table)?.name ?? "میز"
+                    ? (tables.find((t) => t.id === draft.table)?.name ?? "میز")
                     : "سفارش بدون میز"}
                 </h2>
                 <select
@@ -344,7 +353,9 @@ export default function PosPage() {
               </div>
 
               {draft.lines.length === 0 ? (
-                <p className="text-sm text-slate-500">هنوز قلمی اضافه نشده است.</p>
+                <p className="text-sm text-slate-500">
+                  هنوز قلمی اضافه نشده است.
+                </p>
               ) : (
                 <ul className="space-y-2">
                   {draft.lines.map((line, idx) => (
@@ -374,7 +385,10 @@ export default function PosPage() {
                           className="w-6 h-6 rounded bg-slate-700 text-white"
                           onClick={() => {
                             const lines = [...draft.lines];
-                            lines[idx] = { ...line, quantity: line.quantity + 1 };
+                            lines[idx] = {
+                              ...line,
+                              quantity: line.quantity + 1,
+                            };
                             setDraft({ ...draft, lines });
                           }}
                         >
@@ -401,13 +415,17 @@ export default function PosPage() {
               )}
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1">تخفیف (تومان)</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  تخفیف (تومان)
+                </label>
                 <input
                   className={inp}
                   type="number"
                   min="0"
                   value={draft.discount}
-                  onChange={(e) => setDraft({ ...draft, discount: e.target.value })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, discount: e.target.value })
+                  }
                 />
               </div>
               <div className="flex justify-between text-white font-semibold border-t border-slate-700/60 pt-3">

@@ -189,7 +189,10 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
     setError("");
     setNotice("");
     try {
-      const { data } = await businessesAPI.closeFiscalYear(selected.id, year.id);
+      const { data } = await businessesAPI.closeFiscalYear(
+        selected.id,
+        year.id,
+      );
       const { data: fresh } = await businessesAPI.fiscalYears(selected.id);
       setYears(fresh);
       await refreshProvider();

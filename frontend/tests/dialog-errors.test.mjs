@@ -129,7 +129,7 @@ test("service: visible field labels are associated with their input controls", (
   const labels = [...html.matchAll(/<label[^>]*for="([^"]+)"/g)].map(
     (match) => match[1],
   );
-  assert.equal(labels.length, 6);
+  assert.equal(labels.length, 7);
   for (const id of labels)
     assert.ok(html.includes(`id="${id}"`), `missing control for ${id}`);
 });

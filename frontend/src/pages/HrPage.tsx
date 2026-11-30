@@ -215,7 +215,9 @@ export default function HrPage() {
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">پرسنل</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  پرسنل
+                </label>
                 <select
                   className={inp}
                   value={leaveForm.staff}
@@ -230,7 +232,9 @@ export default function HrPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">نوع مرخصی</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  نوع مرخصی
+                </label>
                 <select
                   className={inp}
                   value={leaveForm.leave_type}
@@ -245,14 +249,20 @@ export default function HrPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">از تاریخ</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  از تاریخ
+                </label>
                 <JalaliDatePicker
                   value={leaveForm.start_date}
-                  onChange={(v) => setLeaveForm({ ...leaveForm, start_date: v })}
+                  onChange={(v) =>
+                    setLeaveForm({ ...leaveForm, start_date: v })
+                  }
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">تا تاریخ</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  تا تاریخ
+                </label>
                 <JalaliDatePicker
                   value={leaveForm.end_date}
                   onChange={(v) => setLeaveForm({ ...leaveForm, end_date: v })}
@@ -260,7 +270,9 @@ export default function HrPage() {
               </div>
             </div>
             <div className="mt-3">
-              <label className="block text-xs text-slate-400 mb-1">دلیل (اختیاری)</label>
+              <label className="block text-xs text-slate-400 mb-1">
+                دلیل (اختیاری)
+              </label>
               <input
                 className={inp}
                 value={leaveForm.reason}
@@ -305,7 +317,10 @@ export default function HrPage() {
                 </thead>
                 <tbody>
                   {leaves.map((l) => (
-                    <tr key={l.id} className="border-b border-slate-700/30 text-slate-200">
+                    <tr
+                      key={l.id}
+                      className="border-b border-slate-700/30 text-slate-200"
+                    >
                       <td className="px-4 py-3">{l.staff_name}</td>
                       <td className="px-4 py-3">{l.leave_type_display}</td>
                       <td className="px-4 py-3">{toJalali(l.start_date)}</td>
@@ -357,10 +372,14 @@ export default function HrPage() {
       {tab === "attendance" && (
         <>
           <div className="rounded-2xl bg-slate-800/60 border border-slate-700/50 p-4">
-            <h2 className="text-sm font-semibold text-white mb-3">ثبت حضور روزانه</h2>
+            <h2 className="text-sm font-semibold text-white mb-3">
+              ثبت حضور روزانه
+            </h2>
             <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">پرسنل</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  پرسنل
+                </label>
                 <select
                   className={inp}
                   value={attForm.staff}
@@ -375,32 +394,44 @@ export default function HrPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">تاریخ</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  تاریخ
+                </label>
                 <JalaliDatePicker
                   value={attForm.date}
                   onChange={(v) => setAttForm({ ...attForm, date: v })}
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">ورود</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  ورود
+                </label>
                 <input
                   className={inp}
                   type="time"
                   value={attForm.check_in}
-                  onChange={(e) => setAttForm({ ...attForm, check_in: e.target.value })}
+                  onChange={(e) =>
+                    setAttForm({ ...attForm, check_in: e.target.value })
+                  }
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">خروج</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  خروج
+                </label>
                 <input
                   className={inp}
                   type="time"
                   value={attForm.check_out}
-                  onChange={(e) => setAttForm({ ...attForm, check_out: e.target.value })}
+                  onChange={(e) =>
+                    setAttForm({ ...attForm, check_out: e.target.value })
+                  }
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">شیفت</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  شیفت
+                </label>
                 <select
                   className={inp}
                   value={attForm.shift}
@@ -443,12 +474,21 @@ export default function HrPage() {
                 </thead>
                 <tbody>
                   {attendance.map((a) => (
-                    <tr key={a.id} className="border-b border-slate-700/30 text-slate-200">
+                    <tr
+                      key={a.id}
+                      className="border-b border-slate-700/30 text-slate-200"
+                    >
                       <td className="px-4 py-3">{a.staff_name}</td>
                       <td className="px-4 py-3">{toJalali(a.date)}</td>
-                      <td className="px-4 py-3">{a.check_in?.slice(0, 5) ?? "—"}</td>
-                      <td className="px-4 py-3">{a.check_out?.slice(0, 5) ?? "—"}</td>
-                      <td className="px-4 py-3">{workedLabel(a.worked_minutes)}</td>
+                      <td className="px-4 py-3">
+                        {a.check_in?.slice(0, 5) ?? "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        {a.check_out?.slice(0, 5) ?? "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        {workedLabel(a.worked_minutes)}
+                      </td>
                       <td className="px-4 py-3">{a.shift_name ?? "—"}</td>
                       <td className="px-4 py-3">
                         <button
@@ -476,16 +516,22 @@ export default function HrPage() {
             <h2 className="text-sm font-semibold text-white mb-3">شیفت جدید</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">نام شیفت</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  نام شیفت
+                </label>
                 <input
                   className={inp}
                   value={shiftForm.name}
-                  onChange={(e) => setShiftForm({ ...shiftForm, name: e.target.value })}
+                  onChange={(e) =>
+                    setShiftForm({ ...shiftForm, name: e.target.value })
+                  }
                   placeholder="مثلاً شیفت صبح"
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">شروع</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  شروع
+                </label>
                 <input
                   className={inp}
                   type="time"
@@ -496,7 +542,9 @@ export default function HrPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">پایان</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  پایان
+                </label>
                 <input
                   className={inp}
                   type="time"

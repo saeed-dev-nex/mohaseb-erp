@@ -8,7 +8,10 @@ type AuditEvent = {
   object_label: string;
   action: string;
   action_display: string;
-  changes: { before?: Record<string, unknown> | null; after?: Record<string, unknown> | null };
+  changes: {
+    before?: Record<string, unknown> | null;
+    after?: Record<string, unknown> | null;
+  };
   created_at: string;
   user_name: string;
 };
@@ -44,7 +47,8 @@ const fmtDate = (iso: string) =>
 
 function shortValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
-  const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+  const text =
+    typeof value === "object" ? JSON.stringify(value) : String(value);
   return text.length > 60 ? `${text.slice(0, 60)}…` : text;
 }
 
@@ -82,7 +86,9 @@ export default function AuditLogPage() {
     setForbidden(false);
     auditAPI
       .list(objectType ? { object_type: objectType } : {})
-      .then(({ data }) => setEvents(Array.isArray(data) ? data : (data?.results ?? [])))
+      .then(({ data }) =>
+        setEvents(Array.isArray(data) ? data : (data?.results ?? [])),
+      )
       .catch((err) => {
         if (err?.response?.status === 403) setForbidden(true);
         else setError("خطا در دریافت سابقهٔ تغییرات");
@@ -100,12 +106,17 @@ export default function AuditLogPage() {
       <div>
         <h2 className="text-2xl font-bold text-white">🕘 سابقهٔ تغییرات</h2>
         <p className="text-slate-400 text-sm mt-1">
-          همهٔ رویدادهای ثبت‌شده در سیستم — چه کسی، چه چیزی را، کی تغییر داده است
+          همهٔ رویدادهای ثبت‌شده در سیستم — چه کسی، چه چیزی را، کی تغییر داده
+          است
         </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <select className={inp} value={objectType} onChange={(e) => setObjectType(e.target.value)}>
+        <select
+          className={inp}
+          value={objectType}
+          onChange={(e) => setObjectType(e.target.value)}
+        >
           <option value="">همهٔ بخش‌ها</option>
           {Object.entries(OBJECT_TYPE_LABELS).map(([key, label]) => (
             <option key={key} value={key}>
@@ -113,16 +124,24 @@ export default function AuditLogPage() {
             </option>
           ))}
         </select>
-        <select className={inp} value={action} onChange={(e) => setAction(e.target.value)}>
+        <select
+          className={inp}
+          value={action}
+          onChange={(e) => setAction(e.target.value)}
+        >
           {ACTION_OPTIONS.map((o) => (
             <option key={o.key} value={o.key}>
               {o.label}
             </option>
           ))}
         </select>
-        {loading && <span className="text-xs text-slate-500">در حال بارگذاری…</span>}
+        {loading && (
+          <span className="text-xs text-slate-500">در حال بارگذاری…</span>
+        )}
         {!loading && (
-          <span className="text-xs text-slate-500">{visible.length} رویداد</span>
+          <span className="text-xs text-slate-500">
+            {visible.length} رویداد
+          </span>
         )}
       </div>
 
@@ -149,27 +168,37 @@ export default function AuditLogPage() {
               <div key={event.id} className="p-4">
                 <button
                   className="w-full flex flex-wrap items-center justify-between gap-2 text-right"
-                  onClick={() => setExpanded(expanded === event.id ? null : event.id)}
+                  onClick={() =>
+                    setExpanded(expanded === event.id ? null : event.id)
+                  }
                 >
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="font-medium text-slate-100">
                       {event.action_display}
                     </span>
                     <span className="text-xs px-2 py-0.5 rounded-full bg-slate-700/60 text-slate-300">
-                      {OBJECT_TYPE_LABELS[event.object_type] ?? event.object_type}
+                      {OBJECT_TYPE_LABELS[event.object_type] ??
+                        event.object_type}
                     </span>
                     <span className="text-slate-300">{event.object_label}</span>
                     <span className="text-slate-500">·</span>
                     <span className="text-slate-400">{event.user_name}</span>
                   </div>
-                  <time className="text-xs text-slate-500">{fmtDate(event.created_at)}</time>
+                  <time className="text-xs text-slate-500">
+                    {fmtDate(event.created_at)}
+                  </time>
                 </button>
                 {expanded === event.id && (
                   <div className="mt-3 bg-slate-900/40 border border-slate-700/40 rounded-xl px-4 py-3">
                     {lines.length === 0 ? (
-                      <p className="text-xs text-slate-500">جزئیات تغییری ثبت نشده است</p>
+                      <p className="text-xs text-slate-500">
+                        جزئیات تغییری ثبت نشده است
+                      </p>
                     ) : (
-                      <ul className="space-y-1 text-xs text-slate-300" dir="rtl">
+                      <ul
+                        className="space-y-1 text-xs text-slate-300"
+                        dir="rtl"
+                      >
                         {lines.map((line, idx) => (
                           <li key={idx} className="break-all">
                             {line}
