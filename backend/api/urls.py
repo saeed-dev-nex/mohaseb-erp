@@ -12,6 +12,7 @@ from .views import (
     IncomeStatementView, BalanceSheetView,
     WarehouseViewSet, ProductViewSet, ProductCategoryViewSet, PurchaseInvoiceViewSet, KardexView, StockAdjustView,
     StockTransferViewSet, StockCountViewSet, InventoryAlertsView, InventorySettingsView,
+    BillOfMaterialsViewSet, ProductionOrderViewSet,
     EmploymentProfileViewSet, PayrollPeriodViewSet, PayrollSettingsView, PayslipViewSet,
     TaxSettingsView, VatReportView, SeasonalReportView, MoadianSubmissionViewSet,
     FixedAssetViewSet, DepreciationRunViewSet,
@@ -58,6 +59,8 @@ router.register(r'product-categories', ProductCategoryViewSet, basename='product
 router.register(r'purchases', PurchaseInvoiceViewSet, basename='purchase')
 router.register(r'stock-transfers', StockTransferViewSet, basename='stock-transfer')
 router.register(r'stock-counts', StockCountViewSet, basename='stock-count')
+router.register(r'boms', BillOfMaterialsViewSet, basename='bom')
+router.register(r'production-orders', ProductionOrderViewSet, basename='production-order')
 router.register(r'employment-profiles', EmploymentProfileViewSet, basename='employment-profile')
 router.register(r'payroll-periods', PayrollPeriodViewSet, basename='payroll-period')
 router.register(r'payslips', PayslipViewSet, basename='payslip')

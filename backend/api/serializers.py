@@ -12,6 +12,7 @@ from .models import (
     Cheque, InvoiceSettings, ChatMessage, SocialNetwork, UserModuleAccess,
     Business, FiscalYear, BusinessMembership,
     Product, ProductCategory, Warehouse, StockMovement, PurchaseInvoice, PurchaseLine,
+    BillOfMaterials, BomLine, ProductionOrder, ProductionConsumption,
     InventorySettings, StockTransfer, StockTransferLine, StockCount, StockCountLine,
     EmploymentProfile, PayrollPeriod, PayrollSettings, Payslip,
     TaxSettings, MoadianSubmission, FixedAsset, DepreciationRun, DepreciationLine,
@@ -1307,6 +1308,101 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
             for line in lines:
                 PurchaseLine.objects.create(purchase=instance, **line)
         return instance
+
+
+# ---------------------------------------------------------------------------
+# Mohaseb ERP — manufacturing (تولید)
+# ---------------------------------------------------------------------------
+
+
+class BomLineSerializer(serializers.ModelSerializer):
+    component_name = serializers.CharField(source='component.name', read_only=True)
+    component_code = serializers.CharField(source='component.code', read_only=True)
+    component_unit = serializers.CharField(source='component.unit', read_only=True)
+
+    class Meta:
+        model = BomLine
+        fields = ['id', 'component', 'component_name', 'component_code', 'component_unit', 'quantity']
+
+
+class BillOfMaterialsSerializer(serializers.ModelSerializer):
+    lines = BomLineSerializer(many=True)
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    product_code = serializers.CharField(source='product.code', read_only=True)
+
+    class Meta:
+        model = BillOfMaterials
+        fields = [
+            'id', 'business', 'product', 'product_name', 'product_code',
+            'is_active', 'note', 'lines', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['business', 'created_at', 'updated_at']
+
+    def validate_lines(self, lines):
+        if not lines:
+            raise serializers.ValidationError('فرمول ساخت باید دست‌کم یک جزء داشته باشد.')
+        return lines
+
+    def create(self, validated_data):
+        lines = validated_data.pop('lines', [])
+        bom = BillOfMaterials.objects.create(**validated_data)
+        for line in lines:
+            BomLine.objects.create(bom=bom, **line)
+        return bom
+
+    def update(self, instance, validated_data):
+        lines = validated_data.pop('lines', None)
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save()
+        if lines is not None:
+            instance.lines.all().delete()
+            for line in lines:
+                BomLine.objects.create(bom=instance, **line)
+        return instance
+
+
+class ProductionConsumptionSerializer(serializers.ModelSerializer):
+    component_name = serializers.CharField(source='component.name', read_only=True)
+    component_code = serializers.CharField(source='component.code', read_only=True)
+    total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProductionConsumption
+        fields = ['id', 'component', 'component_name', 'component_code', 'quantity', 'unit_cost', 'total']
+
+    def get_total(self, obj):
+        return obj.total
+
+
+class ProductionOrderSerializer(serializers.ModelSerializer):
+    consumptions = ProductionConsumptionSerializer(many=True, read_only=True)
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    product_code = serializers.CharField(source='product.code', read_only=True)
+    warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    total_material_cost = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProductionOrder
+        fields = [
+            'id', 'business', 'fiscal_year', 'number', 'product', 'product_name',
+            'product_code', 'bom', 'quantity', 'warehouse', 'warehouse_name',
+            'date', 'status', 'status_display', 'extra_cost',
+            'unit_material_cost', 'total_material_cost', 'consumptions',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'business', 'number', 'status', 'unit_material_cost',
+            'created_at', 'updated_at',
+        ]
+        extra_kwargs = {
+            'fiscal_year': {'required': False}, 'bom': {'required': False},
+            'warehouse': {'required': False},
+        }
+
+    def get_total_material_cost(self, obj):
+        return obj.total_material_cost
 
 
 # ---------------------------------------------------------------------------

@@ -59,6 +59,12 @@ const BASE_NAV_GROUPS: NavGroup[] = [
         module: "inventory",
       },
       {
+        to: "/production",
+        label: "تولید",
+        icon: "🏭",
+        module: "inventory",
+      },
+      {
         to: "/payroll",
         label: "حقوق و دستمزد",
         icon: "💵",

@@ -27,6 +27,7 @@ from .payroll import (
     EmploymentProfileViewSet, PayrollPeriodViewSet, PayrollSettingsView,
     PayslipViewSet,
 )
+from .production import BillOfMaterialsViewSet, ProductionOrderViewSet
 from .tax import (
     DepreciationRunViewSet, FixedAssetViewSet, MoadianSubmissionViewSet,
     SeasonalReportView, TaxSettingsView, VatReportView,

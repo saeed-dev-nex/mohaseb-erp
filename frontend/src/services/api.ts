@@ -889,6 +889,75 @@ export const inventoryAPI = {
     api.put<InventorySettings>("inventory/settings/", data),
 };
 
+// ---- Manufacturing (تولید) ----
+export interface BomLine {
+  id?: number;
+  component: number;
+  component_name?: string;
+  component_code?: string;
+  component_unit?: string;
+  quantity: number | string;
+}
+
+export interface BillOfMaterials {
+  id: number;
+  business: number;
+  product: number;
+  product_name: string;
+  product_code: string;
+  is_active: boolean;
+  note: string;
+  lines: BomLine[];
+}
+
+export interface ProductionConsumption {
+  id: number;
+  component: number;
+  component_name: string;
+  component_code: string;
+  quantity: number;
+  unit_cost: number;
+  total: number;
+}
+
+export interface ProductionOrder {
+  id: number;
+  business: number;
+  fiscal_year: number;
+  number: number;
+  product: number;
+  product_name: string;
+  product_code: string;
+  bom: number | null;
+  quantity: number;
+  warehouse: number;
+  warehouse_name: string;
+  date: string;
+  status: "draft" | "completed" | "cancelled";
+  status_display: string;
+  extra_cost: number;
+  unit_material_cost: number;
+  total_material_cost: number;
+  consumptions: ProductionConsumption[];
+}
+
+export const productionAPI = {
+  boms: () => api.get<BillOfMaterials[]>("boms/"),
+  createBom: (data: Payload) => api.post<BillOfMaterials>("boms/", data),
+  updateBom: (id: number, data: Payload) =>
+    api.put<BillOfMaterials>(`boms/${id}/`, data),
+  deleteBom: (id: number) => api.delete(`boms/${id}/`),
+  orders: () =>
+    api.get<{ results: ProductionOrder[] }>("production-orders/"),
+  createOrder: (data: Payload) =>
+    api.post<ProductionOrder>("production-orders/", data),
+  deleteOrder: (id: number) => api.delete(`production-orders/${id}/`),
+  completeOrder: (id: number) =>
+    api.post<ProductionOrder>(`production-orders/${id}/complete/`, {}),
+  cancelOrder: (id: number) =>
+    api.post<ProductionOrder>(`production-orders/${id}/cancel/`, {}),
+};
+
 // ---- Personnel & payroll (ERP phase 3) ----
 export interface EmploymentProfile {
   id: number;

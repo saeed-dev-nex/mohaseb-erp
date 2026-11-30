@@ -41,7 +41,8 @@ def _module_for_path(path):
     prefixes = (
         (('/api/accounts/', '/api/journal-entries/', '/api/accounting/'), 'accounting'),
         (('/api/products/', '/api/purchases/', '/api/warehouses/',
-          '/api/stock-transfers/', '/api/stock-counts/', '/api/inventory/'), 'inventory'),
+          '/api/stock-transfers/', '/api/stock-counts/', '/api/inventory/',
+          '/api/boms/', '/api/production-orders/'), 'inventory'),
         (('/api/payroll-periods/', '/api/employment-profiles/', '/api/payslips/',
           '/api/payroll/settings/'), 'payroll'),
         (('/api/tax/', '/api/moadian-submissions/'), 'tax'),
