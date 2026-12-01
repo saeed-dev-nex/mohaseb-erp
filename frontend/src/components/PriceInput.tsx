@@ -1,24 +1,19 @@
 import React, { useRef } from "react";
 import type { InputHTMLAttributes } from "react";
 import { numberToWords } from "../utils/persian";
-import {
-  currencyLabel,
-  fromDisplayAmount,
-  toDisplayAmount,
-  useCurrency,
-} from "../lib/money";
+import { currencyLabel, useCurrency } from "../lib/money";
 import { groupThousands, toLatinDigits } from "./MoneyInput";
 
 /**
- * PriceInput — ورود قیمت به هزار واحد پول
+ * PriceInput — ورود دقیق مبلغ به واحد پول کسب‌وکار
  *
- * کاربر عدد را به واحد «هزار تومان» (یا هزار ریال، طبق تنظیم واحد
- * پول) وارد می‌کند و مقدار واقعی همیشه به تومان ذخیره می‌شود.
- *
- * بهبود: صفرها به جای لیبل مجزا، دقیقاً در کنار خود عدد و چسبیده به آن نمایش داده می‌شوند.
+ * کاربر مبلغ کامل را همان‌طور که هست وارد می‌کند (با جداکنندهٔ
+ * هزارگان هنگام تایپ) و همان مقدار عیناً ذخیره می‌شود؛ هیچ منطق
+ * «هزار واحد» یا تبدیل واحدی در کار نیست. خط زیر فیلد، مبلغ را به
+ * رقم و حروف نشان می‌دهد تا اشتباه تایپی زود دیده شود.
  *
  * Props:
- *   value     — مقدار واقعی به تومان (مثلاً 200000)
+ *   value     — مقدار واقعی به واحد پول کسب‌وکار (مثلاً 200000)
  *   onChange  — callback با مقدار واقعی جدید
  *   placeholder, className, ...rest
  */
@@ -51,13 +46,9 @@ const PriceInput = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const { unit } = useCurrency();
 
-  // Display value (thousands of the ACTIVE unit; storage stays Toman)
-  const displayValue =
-    value && !(blankWhenZero && Number(value) === 0)
-      ? Math.floor(toDisplayAmount(Number(value)) / 1000)
-      : "";
   const realAmount = Number(value) || 0;
-  const displayAmount = toDisplayAmount(realAmount);
+  const shownValue =
+    value && !(blankWhenZero && realAmount === 0) ? String(realAmount) : "";
   const label = currencyLabel(unit);
 
   const baseCls =
@@ -65,36 +56,23 @@ const PriceInput = ({
 
   return (
     <div className="space-y-1">
-      {/* Container simulating the input, forcing LTR for numbers so we get "number" followed by ",000" */}
       <div
         ref={containerRef}
         className={`${baseCls} ${borderColor} ${className} cursor-text`}
         onClick={() => inputRef.current?.focus()}
         dir="ltr"
       >
-        <div className="flex items-center select-none mr-1">
-          <span className="text-slate-500 font-mono text-sm leading-none">
-            ,000
-          </span>
-          <span className="text-slate-400 text-xs ml-1.5 font-medium leading-none">
-            {label}
-          </span>
-        </div>
-
+        <span className="text-slate-400 text-xs ml-1.5 font-medium leading-none select-none">
+          {label}
+        </span>
         <input
           ref={inputRef}
           type="text"
           inputMode="numeric"
-          value={
-            displayValue === "" ? "" : groupThousands(String(displayValue))
-          }
+          value={shownValue === "" ? "" : groupThousands(shownValue)}
           onChange={(e) => {
             const raw = toLatinDigits(e.target.value).replace(/[^0-9]/g, "");
-            if (raw === "" || raw === "0") {
-              onChange(0);
-            } else {
-              onChange(Math.round(fromDisplayAmount(Number(raw) * 1000)));
-            }
+            onChange(raw === "" ? 0 : Number(raw));
           }}
           placeholder={placeholder}
           className="w-full bg-transparent border-none outline-none text-right text-white text-sm p-0 focus:ring-0 focus:outline-none"
@@ -102,7 +80,7 @@ const PriceInput = ({
         />
       </div>
 
-      {/* Persian text preview of full amount, digits and words. The slot
+      {/* Persian text preview of the amount, digits and words. The slot
           always exists with a fixed height and never wraps, so typing an
           amount never changes the component's height or shifts the form
           layout; long words are clipped with an ellipsis and the full
@@ -112,7 +90,7 @@ const PriceInput = ({
         dir="rtl"
         title={
           realAmount > 0
-            ? `= ${fmt(displayAmount)} ${label} (${numberToWords(displayAmount)})`
+            ? `= ${fmt(realAmount)} ${label} (${numberToWords(realAmount)})`
             : undefined
         }
       >
@@ -120,10 +98,10 @@ const PriceInput = ({
           <>
             ={" "}
             <span className="font-semibold text-emerald-400">
-              {fmt(displayAmount)} {label}
+              {fmt(realAmount)} {label}
             </span>{" "}
             <span className="text-emerald-400/60">
-              ({numberToWords(displayAmount)})
+              ({numberToWords(realAmount)})
             </span>
           </>
         )}

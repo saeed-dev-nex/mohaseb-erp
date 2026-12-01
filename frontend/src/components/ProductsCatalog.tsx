@@ -7,9 +7,9 @@ import type {
   ProductCategory,
   Warehouse,
 } from "../services/api";
-import PriceInput from "./PriceInput";
 import { CategoryManager, flattenCategories } from "./CategoryManager";
-import { Button, ConfirmDialog, ErrorNotice, Modal, Spinner } from "./ui";
+import { Button, ConfirmDialog, ErrorNotice, Spinner } from "./ui";
+import { ProductFormModal } from "./ProductFormModal";
 import { formatApiError } from "../utils/apiError";
 
 /**
@@ -32,38 +32,6 @@ const fmt = (n: number | string | null | undefined) =>
 const inp =
   "w-full bg-slate-700/50 border border-slate-600/50 rounded-xl px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40";
 
-const UNIT_SUGGESTIONS = [
-  "عدد",
-  "بسته",
-  "کارتن",
-  "کیلوگرم",
-  "گرم",
-  "لیتر",
-  "متر",
-  "جفت",
-  "دست",
-  "شانه",
-  "بطری",
-  "قوطی",
-];
-
-type ProductForm = {
-  id?: number;
-  code: string;
-  name: string;
-  barcode: string;
-  tax_id: string;
-  unit: string;
-  sale_price: number;
-  shelf_location: string;
-  reorder_point: number;
-  category: number | null;
-  is_active: boolean;
-  opening_stock: string;
-  opening_unit_cost: number;
-  opening_warehouse: number | "";
-};
-
 const ProductsCatalog = ({
   itemLabel,
   profile,
@@ -74,31 +42,14 @@ const ProductsCatalog = ({
   const [products, setProducts] = useState<Product[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState<ProductForm>({
-    code: "",
-    name: "",
-    barcode: "",
-    tax_id: "",
-    unit: profile.default_unit || "عدد",
-    sale_price: 0,
-    shelf_location: "",
-    reorder_point: 0,
-    category: null,
-    is_active: true,
-    opening_stock: "",
-    opening_unit_cost: 0,
-    opening_warehouse: "",
-  });
+  const [modalProduct, setModalProduct] = useState<Product | null>(null);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<number | null>(null);
   const [managerOpen, setManagerOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const savingRef = useRef(false);
 
   const reload = useCallback(async () => {
     try {
@@ -125,100 +76,13 @@ const ProductsCatalog = ({
   }, [reload]);
 
   const openAdd = () => {
-    setForm({
-      code: "",
-      name: "",
-      barcode: "",
-      tax_id: "",
-      unit: profile.default_unit || "عدد",
-      sale_price: 0,
-      shelf_location: "",
-      reorder_point: 0,
-      category: categoryFilter,
-      is_active: true,
-      opening_stock: "",
-      opening_unit_cost: 0,
-      opening_warehouse: "",
-    });
-    setFormError("");
+    setModalProduct(null);
     setModalOpen(true);
   };
 
   const openEdit = (p: Product) => {
-    setForm({
-      id: p.id,
-      code: p.code,
-      name: p.name,
-      barcode: p.barcode || "",
-      tax_id: p.tax_id || "",
-      unit: p.unit,
-      sale_price: Number(p.sale_price) || 0,
-      shelf_location: p.shelf_location || "",
-      reorder_point: Number(p.reorder_point) || 0,
-      category: p.category ?? null,
-      is_active: p.is_active,
-      opening_stock: "",
-      opening_unit_cost: 0,
-      opening_warehouse: "",
-    });
-    setFormError("");
+    setModalProduct(p);
     setModalOpen(true);
-  };
-
-  const fillAutoBarcode = async () => {
-    try {
-      const res = await inventoryAPI.generateBarcode();
-      set("barcode", res.data.barcode);
-    } catch {
-      setFormError("تولید بارکد انجام نشد.");
-    }
-  };
-
-  const handleSave = async () => {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    setFormError("");
-    try {
-      const payload = {
-        code: form.code.trim(),
-        name: form.name.trim(),
-        barcode: form.barcode.trim(),
-        tax_id: form.tax_id.trim(),
-        unit: form.unit.trim() || profile.default_unit || "عدد",
-        sale_price: form.sale_price,
-        shelf_location: form.shelf_location.trim(),
-        reorder_point: form.reorder_point,
-        category: form.category,
-        is_active: form.is_active,
-      };
-      if (form.id) {
-        await inventoryAPI.updateProduct(form.id, payload);
-      } else {
-        const qty = Number(form.opening_stock);
-        await inventoryAPI.createProduct({
-          ...payload,
-          ...(qty > 0
-            ? {
-                opening_stock: qty,
-                ...(form.opening_unit_cost > 0
-                  ? { opening_unit_cost: form.opening_unit_cost }
-                  : {}),
-                ...(form.opening_warehouse !== ""
-                  ? { opening_warehouse: form.opening_warehouse }
-                  : {}),
-              }
-            : {}),
-        });
-      }
-      setModalOpen(false);
-      await reload();
-    } catch (e) {
-      setFormError(formatApiError(e, "ذخیره‌سازی کالا انجام نشد."));
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
   };
 
   const handleDelete = async () => {
@@ -235,9 +99,6 @@ const ProductsCatalog = ({
       setDeleting(false);
     }
   };
-
-  const set = (k: keyof ProductForm, v: string | number | boolean | null) =>
-    setForm((f) => ({ ...f, [k]: v }));
 
   return (
     <div className="space-y-6">
@@ -398,248 +259,17 @@ const ProductsCatalog = ({
         </div>
       )}
 
-      {modalOpen && (
-        <Modal
-          isOpen
-          onClose={() => setModalOpen(false)}
-          title={form.id ? `ویرایش ${itemLabel}` : `افزودن ${itemLabel} جدید`}
-          size="md"
-          dismissible={!saving}
-        >
-          <ErrorNotice message={formError} />
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs text-slate-400">کد کالا</label>
-                <input
-                  className={inp}
-                  value={form.code}
-                  onChange={(e) => set("code", e.target.value)}
-                  placeholder="خالی = کد خودکار بعدی"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs text-slate-400">بارکد</label>
-                <div className="flex gap-1">
-                  <input
-                    className={inp}
-                    value={form.barcode}
-                    onChange={(e) => set("barcode", e.target.value)}
-                    placeholder="بارکد کالا"
-                  />
-                  <button
-                    type="button"
-                    className="shrink-0 px-2 rounded-xl bg-slate-700/60 text-slate-200 text-xs"
-                    title="تولید بارکد داخلی خودکار (EAN-13)"
-                    onClick={fillAutoBarcode}
-                  >
-                    خودکار
-                  </button>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs text-slate-400">
-                  شناسهٔ مالیاتی کالا/خدمت (۱۳ رقمی)
-                </label>
-                <input
-                  className={inp}
-                  value={form.tax_id}
-                  onChange={(e) =>
-                    set(
-                      "tax_id",
-                      e.target.value.replace(/[^0-9]/g, "").slice(0, 13),
-                    )
-                  }
-                  placeholder="شناسهٔ سامانهٔ مؤدیان"
-                  inputMode="numeric"
-                  dir="ltr"
-                />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs text-slate-400">
-                نام {itemLabel} *
-              </label>
-              <input
-                className={inp}
-                value={form.name}
-                onChange={(e) => set("name", e.target.value)}
-                placeholder={`نام ${itemLabel}`}
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs text-slate-400">دسته‌بندی</label>
-              <select
-                className={inp}
-                value={form.category ?? ""}
-                onChange={(e) =>
-                  set(
-                    "category",
-                    e.target.value ? Number(e.target.value) : null,
-                  )
-                }
-              >
-                <option value="">بدون دسته‌بندی</option>
-                {flattenCategories(categories).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {" ".repeat(c.depth)}
-                    {c.path}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[11px] text-slate-500">
-                دستهٔ کلی، زیردسته یا برند را انتخاب کنید؛ از دکمهٔ
-                «دسته‌بندی‌ها» می‌توانید درخت دسته‌ها را بسازید و ویرایش کنید.
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs text-slate-400">واحد</label>
-                <input
-                  className={inp}
-                  value={form.unit}
-                  onChange={(e) => set("unit", e.target.value)}
-                  list="product-unit-suggestions"
-                />
-                <datalist id="product-unit-suggestions">
-                  {UNIT_SUGGESTIONS.map((u) => (
-                    <option key={u} value={u} />
-                  ))}
-                </datalist>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs text-slate-400">
-                  قیمت فروش پیش‌فرض
-                </label>
-                <PriceInput
-                  value={form.sale_price}
-                  onChange={(v) => set("sale_price", v)}
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs text-slate-400">
-                  مکان در انبار (قفسه)
-                </label>
-                <input
-                  className={inp}
-                  value={form.shelf_location}
-                  onChange={(e) => set("shelf_location", e.target.value)}
-                  placeholder="مثلاً راهرو ۲، قفسه ۵"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs text-slate-400">
-                  حداقل موجودی (نقطهٔ سفارش)
-                </label>
-                <input
-                  className={inp}
-                  type="number"
-                  min={0}
-                  value={form.reorder_point || ""}
-                  onChange={(e) =>
-                    set("reorder_point", Number(e.target.value) || 0)
-                  }
-                />
-                <p className="text-[11px] text-slate-500">
-                  وقتی موجودی کالا به این تعداد یا کمتر برسد، هشدار «رو به
-                  اتمام» می‌بینی تا به‌موقع خرید کنی.
-                </p>
-              </div>
-            </div>
-            {!form.id && (
-              <div className="rounded-xl border border-slate-600/50 bg-slate-700/20 p-3 space-y-3">
-                <p className="text-xs font-medium text-slate-300">
-                  موجودی اولیهٔ انبار
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  اگر همین حالا از این کالا در انبار داری، تعدادش را اینجا وارد
-                  کن تا موجودی از همان مقدار شروع شود. خالی بماند یعنی موجودی
-                  صفر؛ بعداً هم از «گردش انبار» می‌توانی موجودی را اصلاح کنی.
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs text-slate-400">
-                      تعداد موجودی اولیه ({form.unit || "عدد"})
-                    </label>
-                    <input
-                      className={inp}
-                      type="number"
-                      min={0}
-                      value={form.opening_stock}
-                      onChange={(e) => set("opening_stock", e.target.value)}
-                      placeholder="۰"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs text-slate-400">انبار</label>
-                    <select
-                      className={inp}
-                      value={form.opening_warehouse}
-                      onChange={(e) =>
-                        set(
-                          "opening_warehouse",
-                          e.target.value ? Number(e.target.value) : "",
-                        )
-                      }
-                    >
-                      <option value="">انبار اصلی (پیش‌فرض)</option>
-                      {warehouses.map((w) => (
-                        <option key={w.id} value={w.id}>
-                          {w.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                {Number(form.opening_stock) > 0 && (
-                  <div className="space-y-1">
-                    <label className="text-xs text-slate-400">
-                      بهای خرید هر واحد (برای محاسبهٔ سود و ارزش موجودی)
-                    </label>
-                    <PriceInput
-                      value={form.opening_unit_cost}
-                      onChange={(v) => set("opening_unit_cost", v)}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="flex items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => set("is_active", !form.is_active)}
-                aria-pressed={form.is_active}
-                aria-label={`فعال‌سازی ${itemLabel}`}
-                className={`relative w-11 h-6 rounded-full transition-all ${form.is_active ? "bg-green-600" : "bg-slate-600"}`}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${form.is_active ? "right-0.5" : "right-5"}`}
-                />
-              </button>
-              <span className="text-slate-300 text-sm">
-                {form.is_active ? `${itemLabel} فعال` : `${itemLabel} غیرفعال`}
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              {form.id
-                ? "موجودی فعلی و بهای میانگین از خریدها و گردش انبار محاسبه می‌شود و اینجا قابل ویرایش نیست؛ برای اصلاح موجودی از «گردش انبار» استفاده کن."
-                : "بهای میانگین خرید از روی فاکتورهای خرید و موجودی اولیه محاسبه می‌شود."}
-            </p>
-          </div>
-          <div className="flex gap-3 justify-end p-5 border-t border-slate-700/50">
-            <Button
-              variant="ghost"
-              onClick={() => setModalOpen(false)}
-              disabled={saving}
-            >
-              انصراف
-            </Button>
-            <Button variant="primary" onClick={handleSave} loading={saving}>
-              {form.id ? "ذخیره تغییرات" : "افزودن"}
-            </Button>
-          </div>
-        </Modal>
-      )}
+      <ProductFormModal
+        open={modalOpen}
+        product={modalProduct}
+        categories={categories}
+        warehouses={warehouses}
+        defaultUnit={profile.default_unit || "عدد"}
+        itemLabel={itemLabel}
+        defaultCategory={categoryFilter}
+        onClose={() => setModalOpen(false)}
+        onSaved={reload}
+      />
 
       <ConfirmDialog
         isOpen={!!deleteTarget}

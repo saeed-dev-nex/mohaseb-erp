@@ -56,9 +56,10 @@ def build_moadian_excel(business, submissions):
     intermediary panel and records the outcome back on the queue.
     This file is the hand-off — one row per invoice item with the
     header fields repeated on every row, the layout bulk-entry
-    sheets use. Amounts are stored in Toman across the app but
-    سامانهٔ مؤدیان works in Rial, so every amount is converted
-    (×10). The 13-digit کالا/خدمت id (stuffid) is read from the
+    sheets use. Amounts are stored in the BUSINESS's money unit
+    across the app but سامانهٔ مؤدیان works in Rial, so a Toman
+    business's amounts are converted (×10) while a Rial business's
+    amounts pass through unchanged. The 13-digit کالا/خدمت id
     product/service catalog (``tax_id``); rows whose catalog entry
     has none ship with the column empty for the accountant to fill
     in before registration — see the راهنما sheet.
@@ -68,6 +69,9 @@ def build_moadian_excel(business, submissions):
     from openpyxl.styles import Font
 
     settings = get_tax_settings(business)
+    # سامانهٔ مؤدیان is Rial-denominated: convert only when the
+    # business itself keeps its books in Toman.
+    rial_factor = 1 if getattr(business, 'currency_unit', 'toman') == 'rial' else 10
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = 'صورتحساب‌ها'
@@ -97,8 +101,8 @@ def build_moadian_excel(business, submissions):
             customer.national_id if customer and customer.national_id else '',
         ]
         totals = [
-            int(invoice.discount * 10),
-            int(invoice.final_amount * 10),
+            int(invoice.discount * rial_factor),
+            int(invoice.final_amount * rial_factor),
             'نقدی' if invoice.status == 'paid' else 'نسیه',
             submission.get_status_display(),
         ]
@@ -117,10 +121,10 @@ def build_moadian_excel(business, submissions):
                 else (item.service.tax_id if item.service else ''),
                 item.product.unit if item.product else 'عدد',
                 item.quantity,
-                int(unit_price * 10),
-                int(item.line_total * 10),
+                int(unit_price * rial_factor),
+                int(item.line_total * rial_factor),
                 int(invoice.tax),
-                int(line_vat * 10),
+                int(line_vat * rial_factor),
             ] + totals)
     guide = workbook.create_sheet('راهنما')
     guide.sheet_view.rightToLeft = True
@@ -128,7 +132,7 @@ def build_moadian_excel(business, submissions):
         'خروجی گروهی صورتحساب‌ها برای ثبت دستی در سامانهٔ مؤدیان',
         '',
         '۱) هر ردیف، یک قلم کالا/خدمت است و ردیف‌های هم‌سریال، یک صورتحساب را می‌سازند.',
-        '۲) همهٔ مبالغ به ریال تبدیل شده‌اند (مبالغ داخل برنامه تومان است).',
+        '۲) همهٔ مبالغ این فایل به ریال است؛ اگر واحد پول کسب‌وکار تومان باشد، مبالغ برنامه در خروجی ×۱۰ شده‌اند و اگر ریال باشد، عیناً آمده‌اند.',
         '۳) ستون «شناسهٔ کالا / خدمت» از کاتالوگ کالا/خدمت خوانده می‌شود؛ ردیف‌های خالی را پیش از ثبت، با شناسهٔ ۱۳ رقمی سامانهٔ شناسهٔ کالا و خدمت (stuffid.tax.gov.ir) تکمیل کنید.',
         '۴) صورتحساب خریدار حقوقی یا دارای شناسهٔ اقتصادی/ملی «نوع اول» و بقیه «نوع دوم» علامت خورده‌اند؛ پیش از ثبت بررسی کنید.',
         '۵) پس از ثبت در کارپوشه، نتیجه را در همین برنامه (صفحهٔ مالیات ← سامانهٔ مؤدیان) با دکمهٔ «ثبت ارسال موفق» و شناسهٔ یکتای صادرشده از سامانه ثبت کنید.',

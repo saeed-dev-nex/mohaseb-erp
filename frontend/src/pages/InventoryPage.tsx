@@ -13,14 +13,16 @@ import {
 } from "../services/api";
 import MoneyInput from "../components/MoneyInput";
 import { flattenCategories } from "../components/CategoryManager";
+import { ProductFormModal } from "../components/ProductFormModal";
+import SearchableSelect from "../components/SearchableSelect";
 import { useBusiness } from "../lib/business";
+import { formatAmount } from "../lib/money";
 import JalaliDatePicker from "../components/JalaliDatePicker";
 import { toJalali } from "../utils/persian";
-import { Button, EmptyState, Spinner } from "../components/ui";
+import { Button, ConfirmDialog, EmptyState, Spinner } from "../components/ui";
 import { Section } from "../components/FormSection";
 
-const fmt = (n: number | string | null | undefined) =>
-  new Intl.NumberFormat("fa-IR").format(Number(n) || 0);
+const fmt = formatAmount;
 
 const inp =
   "w-full px-3 py-2.5 bg-slate-700/50 border border-slate-600/50 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all";
@@ -61,24 +63,6 @@ export default function InventoryPage() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [newWarehouse, setNewWarehouse] = useState("");
-  const [newProduct, setNewProduct] = useState({
-    code: "",
-    name: "",
-    unit: "عدد",
-    sale_price: "",
-    barcode: "",
-    tax_id: "",
-    category: "",
-    min_stock: "",
-    reorder_point: "",
-    max_stock: "",
-    secondary_unit: "",
-    secondary_factor: "",
-    shelf_location: "",
-    opening_stock: "",
-    opening_unit_cost: "",
-    opening_warehouse: "",
-  });
   const [purchaseForm, setPurchaseForm] = useState<{
     id?: number;
     supplier: number | "";
@@ -93,6 +77,7 @@ export default function InventoryPage() {
       unit_price: string;
       batch_no: string;
       expiry_date: string;
+      showBatch?: boolean;
     }[];
   } | null>(null);
   const [transferForm, setTransferForm] = useState<{
@@ -120,7 +105,68 @@ export default function InventoryPage() {
     kind: "in_adjust",
     quantity: "",
     note: "",
+    warehouse: "" as number | "",
   });
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [productEditing, setProductEditing] = useState<Product | null>(null);
+  const [productDeleteTarget, setProductDeleteTarget] =
+    useState<Product | null>(null);
+  const [productQuery, setProductQuery] = useState("");
+  const [newSupplierName, setNewSupplierName] = useState("");
+
+  const deleteProduct = async () => {
+    if (!productDeleteTarget) return;
+    try {
+      await inventoryAPI.deleteProduct(productDeleteTarget.id);
+      setMessage("کالا حذف شد.");
+    } catch (err) {
+      setMessage(errText(err, "حذف کالا انجام نشد."));
+    }
+    setProductDeleteTarget(null);
+    load();
+  };
+
+  const createSupplierQuick = async () => {
+    const name = newSupplierName.trim();
+    if (!name) return;
+    try {
+      const res = await customersAPI.create({
+        name,
+        party_role: "supplier",
+      });
+      const party = res.data as unknown as Party;
+      setSuppliers((prev) => [...prev, party]);
+      if (purchaseForm) {
+        setPurchaseForm({ ...purchaseForm, supplier: party.id });
+      }
+      setNewSupplierName("");
+      setMessage("تأمین‌کننده ساخته و انتخاب شد.");
+    } catch (err) {
+      setMessage(errText(err, "ساخت تأمین‌کننده انجام نشد."));
+    }
+  };
+
+  const openPurchaseDraftFor = (product: Product, quantity: number) => {
+    setTab("purchases");
+    setPurchaseForm({
+      supplier: "",
+      date: new Date().toISOString().slice(0, 10),
+      description: "",
+      vat_amount: "",
+      warehouse: "",
+      extra_costs: "",
+      lines: [
+        {
+          product: product.id,
+          quantity: Math.max(1, Math.ceil(quantity) || 1),
+          unit_price: "",
+          batch_no: "",
+          expiry_date: "",
+          showBatch: false,
+        },
+      ],
+    });
+  };
 
   const load = useCallback(async () => {
     if (!current) {
@@ -176,86 +222,22 @@ export default function InventoryPage() {
     load();
   }, [load]);
 
-  const createProduct = async () => {
-    if (!newProduct.name) return;
-    try {
-      await inventoryAPI.createProduct({
-        code: newProduct.code,
-        name: newProduct.name,
-        unit: newProduct.unit,
-        sale_price: Number(newProduct.sale_price) || 0,
-        barcode: newProduct.barcode,
-        tax_id: newProduct.tax_id,
-        category: newProduct.category ? Number(newProduct.category) : null,
-        min_stock: Number(newProduct.min_stock) || 0,
-        reorder_point: Number(newProduct.reorder_point) || 0,
-        max_stock: Number(newProduct.max_stock) || 0,
-        secondary_unit: newProduct.secondary_unit,
-        secondary_factor: Number(newProduct.secondary_factor) || 1,
-        shelf_location: newProduct.shelf_location,
-        ...(Number(newProduct.opening_stock) > 0
-          ? {
-              opening_stock: Number(newProduct.opening_stock),
-              ...(Number(newProduct.opening_unit_cost) > 0
-                ? { opening_unit_cost: Number(newProduct.opening_unit_cost) }
-                : {}),
-              ...(newProduct.opening_warehouse
-                ? { opening_warehouse: Number(newProduct.opening_warehouse) }
-                : {}),
-            }
-          : {}),
-      });
-      setNewProduct({
-        code: "",
-        name: "",
-        unit: "عدد",
-        sale_price: "",
-        barcode: "",
-        tax_id: "",
-        category: "",
-        min_stock: "",
-        reorder_point: "",
-        max_stock: "",
-        secondary_unit: "",
-        secondary_factor: "",
-        shelf_location: "",
-        opening_stock: "",
-        opening_unit_cost: "",
-        opening_warehouse: "",
-      });
-      setMessage("کالا ساخته شد.");
-      load();
-    } catch {
-      setMessage("خطا در ساخت کالا (کد تکراری؟)");
-    }
-  };
-
   const [newCategoryName, setNewCategoryName] = useState("");
 
   const createCategoryQuick = async () => {
     const name = newCategoryName.trim();
     if (!name) return;
     try {
-      const res = await inventoryAPI.createCategory({
+      await inventoryAPI.createCategory({
         name,
-        parent: newProduct.category ? Number(newProduct.category) : null,
+        parent: categoryFilter ?? null,
       });
       const refreshed = await inventoryAPI.categories();
       setCategories(refreshed.data);
-      setNewProduct({ ...newProduct, category: String(res.data.id) });
       setNewCategoryName("");
       setMessage("دسته‌بندی ساخته شد.");
     } catch {
       setMessage("خطا در ساخت دسته‌بندی");
-    }
-  };
-
-  const fillAutoBarcode = async () => {
-    try {
-      const res = await inventoryAPI.generateBarcode();
-      setNewProduct({ ...newProduct, barcode: res.data.barcode });
-    } catch {
-      setMessage("خطا در تولید بارکد");
     }
   };
 
@@ -311,7 +293,17 @@ export default function InventoryPage() {
   };
 
   const savePurchase = async (postAfter: boolean) => {
-    if (!purchaseForm || purchaseForm.supplier === "") return;
+    if (!purchaseForm) return;
+    if (purchaseForm.supplier === "") {
+      setMessage(
+        "تأمین‌کننده را انتخاب کنید؛ اگر در فهرست نیست، از «تأمین‌کنندهٔ جدید» در همین فرم بسازیدش.",
+      );
+      return;
+    }
+    if (!purchaseForm.lines.some((l) => l.product !== "")) {
+      setMessage("دست‌کم یک قلم کالا برای فاکتور خرید انتخاب کنید.");
+      return;
+    }
     const payload = {
       supplier: purchaseForm.supplier,
       date: purchaseForm.date,
@@ -572,9 +564,10 @@ export default function InventoryPage() {
         kind: adjust.kind,
         quantity: adjust.quantity,
         note: adjust.note,
+        ...(adjust.warehouse !== "" ? { warehouse: adjust.warehouse } : {}),
       });
-      setMessage("گردش اصلاحی ثبت شد.");
-      setAdjust({ kind: "in_adjust", quantity: "", note: "" });
+      setMessage("اصلاح موجودی ثبت شد.");
+      setAdjust({ kind: "in_adjust", quantity: "", note: "", warehouse: "" });
       loadKardex(
         kardexProduct,
         kardexWarehouse === "" ? undefined : kardexWarehouse,
@@ -685,6 +678,28 @@ export default function InventoryPage() {
               </>
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            <input
+              className={`${inp} !w-64`}
+              placeholder="جستجوی کالا (نام، کد یا بارکد)…"
+              value={productQuery}
+              onChange={(e) => setProductQuery(e.target.value)}
+            />
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                setProductEditing(null);
+                setProductModalOpen(true);
+              }}
+            >
+              + کالای جدید
+            </Button>
+            <span className="text-[11px] text-slate-500">
+              ساخت و ویرایش کالا از همین دکمه و دکمهٔ «ویرایش» هر سطر انجام
+              می‌شود.
+            </span>
+          </div>
           <div className="overflow-x-auto mb-5">
             <table className="w-full text-sm">
               <thead>
@@ -698,11 +713,17 @@ export default function InventoryPage() {
                   <th className="py-2 px-2">ارزش موجودی</th>
                   <th className="py-2 px-2">قیمت فروش</th>
                   <th className="py-2 px-2">وضعیت</th>
+                  <th className="py-2 px-2">عملیات</th>
                 </tr>
               </thead>
               <tbody>
                 {products
                   .filter((p) => {
+                    if (productQuery.trim()) {
+                      const q = productQuery.trim();
+                      const hay = `${p.name} ${p.code} ${p.barcode || ""}`;
+                      if (!hay.includes(q)) return false;
+                    }
                     if (!categoryFilter) return true;
                     if (!p.category) return false;
                     const byId = new Map(categories.map((c) => [c.id, c]));
@@ -755,95 +776,34 @@ export default function InventoryPage() {
                             <span className="text-slate-500">—</span>
                           )}
                         </td>
+                        <td className="py-2 px-2">
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              className="px-2 py-1 rounded-lg bg-slate-700/60 text-slate-200 text-xs"
+                              onClick={() => {
+                                setProductEditing(p);
+                                setProductModalOpen(true);
+                              }}
+                            >
+                              ویرایش
+                            </button>
+                            <button
+                              type="button"
+                              className="px-2 py-1 rounded-lg bg-slate-700/60 text-rose-300 text-xs"
+                              onClick={() => setProductDeleteTarget(p)}
+                            >
+                              حذف
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     );
                   })}
               </tbody>
             </table>
           </div>
-          <div className="grid sm:grid-cols-5 gap-2 items-end mb-2">
-            <input
-              className={inp}
-              placeholder="کد کالا (خالی = خودکار)"
-              value={newProduct.code}
-              onChange={(e) =>
-                setNewProduct({ ...newProduct, code: e.target.value })
-              }
-            />
-            <input
-              className={inp}
-              placeholder="نام کالا"
-              value={newProduct.name}
-              onChange={(e) =>
-                setNewProduct({ ...newProduct, name: e.target.value })
-              }
-            />
-            <input
-              className={inp}
-              placeholder="واحد (عدد، لیتر…)"
-              value={newProduct.unit}
-              onChange={(e) =>
-                setNewProduct({ ...newProduct, unit: e.target.value })
-              }
-            />
-            <MoneyInput
-              value={Number(newProduct.sale_price) || 0}
-              onChange={(v) =>
-                setNewProduct({
-                  ...newProduct,
-                  sale_price: v ? String(v) : "",
-                })
-              }
-              placeholder="قیمت فروش"
-            />
-            <div className="flex gap-1">
-              <input
-                className={inp}
-                placeholder="بارکد"
-                value={newProduct.barcode}
-                onChange={(e) =>
-                  setNewProduct({ ...newProduct, barcode: e.target.value })
-                }
-              />
-              <button
-                type="button"
-                className="shrink-0 px-2 rounded-xl bg-slate-700/60 text-slate-200 text-xs"
-                title="تولید بارکد داخلی خودکار (EAN-13)"
-                onClick={fillAutoBarcode}
-              >
-                خودکار
-              </button>
-            </div>
-            <input
-              className={inp}
-              placeholder="شناسهٔ مالیاتی کالا (۱۳ رقمی)"
-              inputMode="numeric"
-              dir="ltr"
-              value={newProduct.tax_id}
-              onChange={(e) =>
-                setNewProduct({
-                  ...newProduct,
-                  tax_id: e.target.value.replace(/[^0-9]/g, "").slice(0, 13),
-                })
-              }
-            />
-          </div>
-          <div className="flex flex-wrap gap-2 items-end mb-2">
-            <select
-              className={`${inp} !w-64`}
-              value={newProduct.category}
-              onChange={(e) =>
-                setNewProduct({ ...newProduct, category: e.target.value })
-              }
-            >
-              <option value="">دسته‌بندی کالا (بدون دسته)</option>
-              {flattenCategories(categories).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {" ".repeat(c.depth)}
-                  {c.path}
-                </option>
-              ))}
-            </select>
+          <div className="flex flex-wrap gap-2 items-center">
             <input
               className={`${inp} !w-56`}
               placeholder="نام دستهٔ جدید"
@@ -855,166 +815,27 @@ export default function InventoryPage() {
               className="px-3 py-2.5 rounded-xl bg-slate-700/60 text-slate-200 text-xs"
               onClick={createCategoryQuick}
             >
-              + ساخت دسته (زیرمجموعهٔ دستهٔ انتخابی)
+              + ساخت دسته (زیرمجموعهٔ دستهٔ انتخاب‌شده در فیلتر بالا)
             </button>
           </div>
-          <div className="rounded-xl border border-slate-600/50 bg-slate-700/20 p-3 space-y-2">
-            <p className="text-xs font-medium text-slate-300">
-              موجودی اولیهٔ انبار
-            </p>
-            <p className="text-[11px] text-slate-500">
-              اگر همین حالا از این کالا در انبار داری، تعداد و بهای خریدش را
-              اینجا وارد کن تا موجودی از همان مقدار شروع شود. خالی بماند یعنی
-              موجودی صفر.
-            </p>
-            <div className="grid sm:grid-cols-3 gap-2">
-              <div className="space-y-1">
-                <label className="text-[11px] text-slate-400">
-                  تعداد موجودی اولیه
-                </label>
-                <input
-                  className={inp}
-                  placeholder="۰"
-                  inputMode="numeric"
-                  value={newProduct.opening_stock}
-                  onChange={(e) =>
-                    setNewProduct({
-                      ...newProduct,
-                      opening_stock: e.target.value.replace(/[^0-9.]/g, ""),
-                    })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] text-slate-400">
-                  بهای خرید هر واحد (تومان)
-                </label>
-                <MoneyInput
-                  value={Number(newProduct.opening_unit_cost) || 0}
-                  onChange={(v) =>
-                    setNewProduct({
-                      ...newProduct,
-                      opening_unit_cost: v ? String(v) : "",
-                    })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] text-slate-400">انبار</label>
-                <select
-                  className={inp}
-                  value={newProduct.opening_warehouse}
-                  onChange={(e) =>
-                    setNewProduct({
-                      ...newProduct,
-                      opening_warehouse: e.target.value,
-                    })
-                  }
-                >
-                  <option value="">انبار اصلی (پیش‌فرض)</option>
-                  {warehouses.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-          <div className="grid sm:grid-cols-5 gap-2 items-end">
-            <div className="space-y-1">
-              <label className="text-[11px] text-slate-400">حداقل موجودی</label>
-              <input
-                className={inp}
-                placeholder="۰"
-                inputMode="numeric"
-                value={newProduct.min_stock}
-                onChange={(e) =>
-                  setNewProduct({
-                    ...newProduct,
-                    min_stock: e.target.value.replace(/[^0-9.]/g, ""),
-                  })
-                }
-              />
-              <p className="text-[10px] text-slate-500">
-                کف موجودی‌ای که می‌خواهی همیشه در انبار باشد.
-              </p>
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] text-slate-400">نقطهٔ سفارش</label>
-              <input
-                className={inp}
-                placeholder="۰"
-                inputMode="numeric"
-                value={newProduct.reorder_point}
-                onChange={(e) =>
-                  setNewProduct({
-                    ...newProduct,
-                    reorder_point: e.target.value.replace(/[^0-9.]/g, ""),
-                  })
-                }
-              />
-              <p className="text-[10px] text-slate-500">
-                موجودی به این تعداد یا کمتر برسد، هشدار خرید می‌گیری.
-              </p>
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] text-slate-400">
-                حداکثر موجودی
-              </label>
-              <input
-                className={inp}
-                placeholder="۰"
-                inputMode="numeric"
-                value={newProduct.max_stock}
-                onChange={(e) =>
-                  setNewProduct({
-                    ...newProduct,
-                    max_stock: e.target.value.replace(/[^0-9.]/g, ""),
-                  })
-                }
-              />
-              <p className="text-[10px] text-slate-500">
-                مقدار پیشنهادی خرید تا رسیدن موجودی به این سقف حساب می‌شود.
-              </p>
-            </div>
-            <input
-              className={inp}
-              placeholder="واحد فرعی + ضریب (کارتن ×۱۲)"
-              value={newProduct.secondary_unit}
-              onChange={(e) =>
-                setNewProduct({ ...newProduct, secondary_unit: e.target.value })
-              }
-            />
-            <div className="flex gap-2">
-              <input
-                className={inp}
-                placeholder="ضریب"
-                inputMode="numeric"
-                value={newProduct.secondary_factor}
-                onChange={(e) =>
-                  setNewProduct({
-                    ...newProduct,
-                    secondary_factor: e.target.value.replace(/[^0-9.]/g, ""),
-                  })
-                }
-              />
-              <input
-                className={inp}
-                placeholder="مکان (قفسه)"
-                value={newProduct.shelf_location}
-                onChange={(e) =>
-                  setNewProduct({
-                    ...newProduct,
-                    shelf_location: e.target.value,
-                  })
-                }
-              />
-              <Button type="button" variant="primary" onClick={createProduct}>
-                ساخت کالا
-              </Button>
-            </div>
-          </div>
+          <ProductFormModal
+            open={productModalOpen}
+            product={productEditing}
+            categories={categories}
+            warehouses={warehouses}
+            defaultUnit="عدد"
+            itemLabel="کالا"
+            defaultCategory={categoryFilter}
+            onClose={() => setProductModalOpen(false)}
+            onSaved={load}
+          />
+          <ConfirmDialog
+            isOpen={!!productDeleteTarget}
+            onClose={() => setProductDeleteTarget(null)}
+            onConfirm={deleteProduct}
+            title="حذف کالا"
+            message={`کالای «${productDeleteTarget?.name ?? ""}» حذف شود؟ اگر گردش انبار داشته باشد، حذف انجام نمی‌شود و بهتر است غیرفعالش کنید.`}
+          />
         </Section>
       )}
 
@@ -1031,6 +852,11 @@ export default function InventoryPage() {
           </div>
           {purchaseForm && (
             <div className="mb-5 rounded-2xl border border-blue-500/30 bg-slate-800/60 p-4 space-y-4">
+              <p className="text-[11px] leading-5 text-slate-400">
+                «پیش‌نویس» فقط ذخیره می‌شود و روی موجودی و حساب‌ها اثری ندارد؛
+                با «ثبت نهایی» کالاها وارد انبار می‌شوند و سند حسابداری خرید
+                صادر می‌شود.
+              </p>
               <div className="grid sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">
@@ -1053,6 +879,21 @@ export default function InventoryPage() {
                       </option>
                     ))}
                   </select>
+                  <div className="flex gap-1 mt-1.5">
+                    <input
+                      className={inp}
+                      placeholder="تأمین‌کنندهٔ جدید…"
+                      value={newSupplierName}
+                      onChange={(e) => setNewSupplierName(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="shrink-0 px-2 rounded-xl bg-slate-700/60 text-slate-200 text-xs"
+                      onClick={createSupplierQuick}
+                    >
+                      + ساخت
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">
@@ -1138,27 +979,25 @@ export default function InventoryPage() {
                 {purchaseForm.lines.map((line, idx) => (
                   <div key={idx} className="space-y-1">
                     <div className="grid grid-cols-12 gap-2 items-center">
-                      <select
-                        className={`${inp} col-span-5`}
-                        value={line.product}
-                        onChange={(e) => {
-                          const lines = [...purchaseForm.lines];
-                          lines[idx] = {
-                            ...line,
-                            product: e.target.value
-                              ? Number(e.target.value)
-                              : "",
-                          };
-                          setPurchaseForm({ ...purchaseForm, lines });
-                        }}
-                      >
-                        <option value="">انتخاب کالا…</option>
-                        {products.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.code} — {p.name}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="col-span-5">
+                        <SearchableSelect
+                          value={line.product === "" ? null : line.product}
+                          onChange={(v) => {
+                            const lines = [...purchaseForm.lines];
+                            lines[idx] = {
+                              ...line,
+                              product: v === "" ? "" : Number(v),
+                            };
+                            setPurchaseForm({ ...purchaseForm, lines });
+                          }}
+                          options={products.map((p) => ({
+                            value: p.id,
+                            label: p.name,
+                            sub: p.code,
+                          }))}
+                          placeholder="انتخاب کالا (جستجو با نام یا کد)…"
+                        />
+                      </div>
                       <input
                         className={`${inp} col-span-3`}
                         type="number"
@@ -1203,32 +1042,54 @@ export default function InventoryPage() {
                         ✕
                       </button>
                     </div>
-                    <div className="grid grid-cols-12 gap-2 items-center">
-                      <input
-                        className={`${inp} col-span-5`}
-                        placeholder="شماره بچ / سری ساخت (اختیاری)"
-                        value={line.batch_no}
-                        onChange={(e) => {
-                          const lines = [...purchaseForm.lines];
-                          lines[idx] = { ...line, batch_no: e.target.value };
-                          setPurchaseForm({ ...purchaseForm, lines });
-                        }}
-                      />
-                      <div className="col-span-6 flex items-center gap-2">
-                        <span className="text-xs text-slate-400 whitespace-nowrap">
-                          تاریخ انقضا:
-                        </span>
-                        <JalaliDatePicker
-                          value={line.expiry_date}
-                          onChange={(v) => {
+                    {!line.showBatch && !line.batch_no && !line.expiry_date ? (
+                      <div className="flex items-center justify-between">
+                        <button
+                          type="button"
+                          className="text-[11px] text-slate-400 hover:text-slate-200"
+                          onClick={() => {
                             const lines = [...purchaseForm.lines];
-                            lines[idx] = { ...line, expiry_date: v };
+                            lines[idx] = { ...line, showBatch: true };
+                            setPurchaseForm({ ...purchaseForm, lines });
+                          }}
+                        >
+                          + شماره بچ / تاریخ انقضا (اختیاری)
+                        </button>
+                        {line.quantity > 0 && Number(line.unit_price) > 0 && (
+                          <span className="text-[11px] text-slate-400">
+                            جمع سطر:{" "}
+                            {fmt(line.quantity * Number(line.unit_price))}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-12 gap-2 items-center">
+                        <input
+                          className={`${inp} col-span-5`}
+                          placeholder="شماره بچ / سری ساخت (اختیاری)"
+                          value={line.batch_no}
+                          onChange={(e) => {
+                            const lines = [...purchaseForm.lines];
+                            lines[idx] = { ...line, batch_no: e.target.value };
                             setPurchaseForm({ ...purchaseForm, lines });
                           }}
                         />
+                        <div className="col-span-6 flex items-center gap-2">
+                          <span className="text-xs text-slate-400 whitespace-nowrap">
+                            تاریخ انقضا:
+                          </span>
+                          <JalaliDatePicker
+                            value={line.expiry_date}
+                            onChange={(v) => {
+                              const lines = [...purchaseForm.lines];
+                              lines[idx] = { ...line, expiry_date: v };
+                              setPurchaseForm({ ...purchaseForm, lines });
+                            }}
+                          />
+                        </div>
+                        <span className="col-span-1" />
                       </div>
-                      <span className="col-span-1" />
-                    </div>
+                    )}
                   </div>
                 ))}
                 <button
@@ -1253,6 +1114,41 @@ export default function InventoryPage() {
                   + افزودن سطر
                 </button>
               </div>
+              {(() => {
+                const linesTotal = purchaseForm.lines.reduce(
+                  (sum, l) =>
+                    sum +
+                    (Number(l.quantity) || 0) * (Number(l.unit_price) || 0),
+                  0,
+                );
+                const grandTotal =
+                  linesTotal +
+                  (Number(purchaseForm.extra_costs) || 0) +
+                  (Number(purchaseForm.vat_amount) || 0);
+                return (
+                  <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-300 border-t border-slate-700/60 pt-3">
+                    <span>
+                      جمع اقلام: <b className="text-white">{fmt(linesTotal)}</b>
+                    </span>
+                    <span>
+                      هزینه‌های جانبی:{" "}
+                      <b className="text-white">
+                        {fmt(Number(purchaseForm.extra_costs) || 0)}
+                      </b>
+                    </span>
+                    <span>
+                      مالیات خرید:{" "}
+                      <b className="text-white">
+                        {fmt(Number(purchaseForm.vat_amount) || 0)}
+                      </b>
+                    </span>
+                    <span>
+                      مبلغ کل فاکتور:{" "}
+                      <b className="text-emerald-300">{fmt(grandTotal)}</b>
+                    </span>
+                  </div>
+                );
+              })()}
               <div className="flex gap-2">
                 <Button
                   type="button"
@@ -1945,6 +1841,7 @@ export default function InventoryPage() {
                       <th className="py-2 px-2">موجودی فعلی</th>
                       <th className="py-2 px-2">نقطه سفارش</th>
                       <th className="py-2 px-2">مقدار پیشنهادی خرید</th>
+                      <th className="py-2 px-2"></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1962,6 +1859,25 @@ export default function InventoryPage() {
                         <td className="py-2 px-2">{fmt(row.reorder_point)}</td>
                         <td className="py-2 px-2 text-emerald-300">
                           {fmt(row.suggested_qty)} {row.unit}
+                        </td>
+                        <td className="py-2 px-2">
+                          <button
+                            type="button"
+                            className="px-2 py-1 rounded-lg bg-blue-600/80 text-white text-xs"
+                            onClick={() => {
+                              const product = products.find(
+                                (p) => p.id === row.product,
+                              );
+                              if (product) {
+                                openPurchaseDraftFor(
+                                  product,
+                                  Number(row.suggested_qty) || 1,
+                                );
+                              }
+                            }}
+                          >
+                            ساخت پیش‌نویس خرید
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -2155,36 +2071,63 @@ export default function InventoryPage() {
               </table>
             </div>
           )}
-          <div className="grid sm:grid-cols-4 gap-2 items-end">
-            <select
-              className={inp}
-              value={adjust.kind}
-              onChange={(e) => setAdjust({ ...adjust, kind: e.target.value })}
-            >
-              <option value="in_adjust">ورود اصلاحی</option>
-              <option value="out_adjust">خروج اصلاحی</option>
-            </select>
-            <input
-              className={inp}
-              placeholder="مقدار"
-              inputMode="numeric"
-              value={adjust.quantity}
-              onChange={(e) =>
-                setAdjust({
-                  ...adjust,
-                  quantity: e.target.value.replace(/[^0-9.]/g, ""),
-                })
-              }
-            />
-            <input
-              className={inp}
-              placeholder="توضیح (مثلاً نتیجهٔ انبارگردانی)"
-              value={adjust.note}
-              onChange={(e) => setAdjust({ ...adjust, note: e.target.value })}
-            />
-            <Button type="button" variant="primary" onClick={saveAdjust}>
-              ثبت گردش اصلاحی
-            </Button>
+          <div className="mt-4 rounded-xl border border-slate-600/50 bg-slate-700/20 p-3 space-y-2">
+            <p className="text-xs font-medium text-slate-300">
+              اصلاح دستی موجودی همین کالا
+            </p>
+            <p className="text-[11px] text-slate-500">
+              برای وقتی موجودی واقعی انبار با سیستم فرق دارد (مثلاً بعد از
+              انبارگردانی یا ثبت اشتباه). کالا را از فهرست بالای همین بخش انتخاب
+              کنید، بعد اینجا اصلاحش کنید.
+            </p>
+            <div className="grid sm:grid-cols-5 gap-2 items-end">
+              <select
+                className={inp}
+                value={adjust.kind}
+                onChange={(e) => setAdjust({ ...adjust, kind: e.target.value })}
+              >
+                <option value="in_adjust">افزودن به موجودی</option>
+                <option value="out_adjust">کسر از موجودی</option>
+              </select>
+              <select
+                className={inp}
+                value={adjust.warehouse}
+                onChange={(e) =>
+                  setAdjust({
+                    ...adjust,
+                    warehouse: e.target.value ? Number(e.target.value) : "",
+                  })
+                }
+              >
+                <option value="">انبار پیش‌فرض</option>
+                {warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                className={inp}
+                placeholder="مقدار"
+                inputMode="numeric"
+                value={adjust.quantity}
+                onChange={(e) =>
+                  setAdjust({
+                    ...adjust,
+                    quantity: e.target.value.replace(/[^0-9.]/g, ""),
+                  })
+                }
+              />
+              <input
+                className={inp}
+                placeholder="توضیح (مثلاً نتیجهٔ انبارگردانی)"
+                value={adjust.note}
+                onChange={(e) => setAdjust({ ...adjust, note: e.target.value })}
+              />
+              <Button type="button" variant="primary" onClick={saveAdjust}>
+                ثبت اصلاح موجودی
+              </Button>
+            </div>
           </div>
         </Section>
       )}

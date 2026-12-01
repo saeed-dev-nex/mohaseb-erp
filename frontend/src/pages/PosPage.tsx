@@ -10,9 +10,9 @@ import {
 } from "../services/api";
 import { useBusiness } from "../lib/business";
 import { Button, Spinner } from "../components/ui";
+import { currencyLabel, formatAmount } from "../lib/money";
 
-const fmt = (n: number | string | null | undefined) =>
-  new Intl.NumberFormat("fa-IR").format(Number(n) || 0);
+const fmt = formatAmount;
 
 const inp =
   "w-full px-3 py-2.5 bg-slate-700/50 border border-slate-600/50 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all";
@@ -430,7 +430,9 @@ export default function PosPage() {
               </div>
               <div className="flex justify-between text-white font-semibold border-t border-slate-700/60 pt-3">
                 <span>قابل پرداخت</span>
-                <span>{fmt(draftTotal)} تومان</span>
+                <span>
+                  {fmt(draftTotal)} {currencyLabel()}
+                </span>
               </div>
               <div className="flex gap-2">
                 <Button onClick={payDraft}>💰 پرداخت و صدور فاکتور</Button>

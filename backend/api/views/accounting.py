@@ -126,6 +126,20 @@ def _resolve_fiscal_year(business, raw_id):
             raise ValidationError({'fiscal_year': 'سال مالی یافت نشد.'})
         return year
     year = business.current_fiscal_year
+    if year is not None:
+        return year
+    # Self-heal legacy installs: a business created before fiscal
+    # years were auto-created at business creation — or one whose
+    # current-year flag was lost — must not dead-end EVERY accounting
+    # report (trial balance, ledgers, statements) on a 400. Fall back
+    # to the most recent year; if the business has no year at all,
+    # create the default current-Jalali-year one on the spot.
+    year = business.fiscal_years.order_by('-start_date').first()
+    if year is not None:
+        return year
+    from ..services.business_setup import create_default_fiscal_year
+
+    year = create_default_fiscal_year(business)
     if year is None:
         raise ValidationError({'fiscal_year': 'برای این کسب‌وکار سال مالی جاری تعریف نشده است.'})
     return year

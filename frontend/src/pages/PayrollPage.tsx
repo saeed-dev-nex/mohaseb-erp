@@ -137,6 +137,9 @@ const PayslipModal = ({
                 ? ` · کد پرسنلی ${slip.personnel_code}`
                 : ""}{" "}
               · کارکرد {fmt(slip.days_worked)} روز
+              {Number(slip.unpaid_leave_days) > 0
+                ? ` · مرخصی بدون حقوق ${fmt(slip.unpaid_leave_days)} روز`
+                : ""}
               {Number(slip.overtime_hours) > 0
                 ? ` · اضافه‌کاری ${fmt(slip.overtime_hours)} ساعت`
                 : ""}
@@ -1264,6 +1267,12 @@ export default function PayrollPage() {
                                 patchSlip(slip, "days_worked", e.target.value)
                               }
                             />
+                            {Number(slip.unpaid_leave_days) > 0 && (
+                              <span className="block text-[11px] text-amber-300 mt-1">
+                                شامل {fmt(slip.unpaid_leave_days)} روز مرخصی
+                                بدون حقوق
+                              </span>
+                            )}
                           </td>
                           <td className="py-2 px-2">
                             <input

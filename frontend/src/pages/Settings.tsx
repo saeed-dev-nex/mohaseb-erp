@@ -3,13 +3,15 @@ import type { ReactNode } from "react";
 import { useSelector } from "react-redux";
 import { Spinner } from "../components/ui";
 import {
+  businessesAPI,
   profileAPI,
   socialNetworksAPI,
   invoiceSettingsAPI,
   welcomeAPI,
 } from "../services/api";
 import { F, Section, inp } from "./settings/shared";
-import { setCurrencyUnit } from "../lib/money";
+import { currencyLabel, setCurrencyUnit } from "../lib/money";
+import { useBusiness } from "../lib/business";
 import { ServicePackagesSection } from "./settings/ServicePackagesSection";
 import { ShortcutsSection } from "./settings/ShortcutsSection";
 import { BackupTab } from "./settings/BackupTab";
@@ -250,6 +252,33 @@ const Settings = () => {
   const set = (k: keyof ProfileForm, v: string) =>
     setForm((f) => ({ ...f, [k]: v }));
 
+  // Money unit of the CURRENT BUSINESS (not the legacy profile):
+  // amounts of this business are stored/entered/shown in this unit.
+  const { current: currentBusiness, refresh: refreshBusinesses } =
+    useBusiness();
+  const [unitError, setUnitError] = useState("");
+  const [unitSaved, setUnitSaved] = useState(false);
+  const changeBusinessUnit = async (unit: string) => {
+    if (!currentBusiness) return;
+    setUnitError("");
+    setUnitSaved(false);
+    try {
+      await businessesAPI.update(currentBusiness.id, {
+        currency_unit: unit as "toman" | "rial",
+      });
+      setCurrencyUnit(unit);
+      await refreshBusinesses();
+      setUnitSaved(true);
+      setTimeout(() => setUnitSaved(false), 3000);
+    } catch (e: any) {
+      const data = e?.response?.data;
+      setUnitError(
+        data?.currency_unit ||
+          "تغییر واحد پول انجام نشد؛ پس از ثبت سند مالی، واحد پول ثابت می‌شود.",
+      );
+    }
+  };
+
   const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files[0];
     if (file) {
@@ -317,7 +346,6 @@ const Settings = () => {
     if (logoFile) fd.append("logo", logoFile);
     try {
       await profileAPI.update(fd);
-      setCurrencyUnit(form.currency_unit);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (e) {
@@ -467,21 +495,32 @@ const Settings = () => {
               <Section title="برند و لوگو" icon="🎨">
                 <div className="space-y-4">
                   <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
-                    <F label="💱 واحد پول (نمایش و ورود مبالغ)">
+                    <F label="💱 واحد پول کسب‌وکار جاری (ذخیره، ورود و نمایش مبالغ)">
                       <select
                         className={inp}
-                        value={form.currency_unit}
-                        onChange={(e) => set("currency_unit", e.target.value)}
+                        value={currentBusiness?.currency_unit || "toman"}
+                        onChange={(e) => changeBusinessUnit(e.target.value)}
                       >
                         <option value="toman">تومان</option>
                         <option value="rial">ریال</option>
                       </select>
                       <p className="mt-1 text-[11px] leading-5 text-slate-400">
-                        مبالغ در پایگاه داده به تومان ذخیره می‌شوند؛ با انتخاب
-                        «ریال»، نمایش و ورود مبالغ در کل برنامه به ریال (×۱۰)
-                        انجام می‌شود و مقدار ذخیره‌شده تغییری نمی‌کند. بعد از
-                        تغییر، «ذخیره» را بزنید.
+                        همهٔ مبالغ «{currentBusiness?.name || "این کسب‌وکار"}»
+                        با همین واحد ذخیره، وارد و نمایش داده می‌شوند و مبلغ
+                        دقیق (بدون ورود هزارتومانی) وارد می‌شود. هر کسب‌وکار
+                        واحد خودش را دارد. پس از ثبت اولین سند مالی، تغییر واحد
+                        ممکن نیست چون مبالغ قبلی با واحد فعلی ذخیره شده‌اند.
                       </p>
+                      {unitError && (
+                        <p className="mt-1 text-[11px] text-rose-300">
+                          {unitError}
+                        </p>
+                      )}
+                      {unitSaved && (
+                        <p className="mt-1 text-[11px] text-emerald-300">
+                          واحد پول به‌روز شد.
+                        </p>
+                      )}
                     </F>
                   </div>
                   <div className="flex items-center gap-4">
@@ -831,7 +870,9 @@ const Settings = () => {
                   با خاموش کردن، دکمهٔ صدور مشابه از صفحهٔ فاکتور و لیست
                   فاکتورها حذف می‌شود و بارگذاری فاکتور مشابه انجام نمی‌شود.
                 </p>
-                <F label="حداقل مبلغ فاکتور برای محاسبهٔ واریزی (تومان)">
+                <F
+                  label={`حداقل مبلغ فاکتور برای محاسبهٔ واریزی (${currencyLabel()})`}
+                >
                   <input
                     type="number"
                     min="0"

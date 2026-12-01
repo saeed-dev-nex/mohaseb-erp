@@ -5,7 +5,7 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
-import { formatMoney } from "../lib/money";
+import { currencyLabel, formatMoney } from "../lib/money";
 import type { ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -1890,11 +1890,12 @@ const InvoiceForm = () => {
                       />
                     </Field>
                     <p className="text-sky-500/60 text-[10px] mt-2">
-                      اگر مبلغی وارد نکنید، مبلغ فاکتور به نزدیک‌ترین ۱۰ هزار
-                      تومان رند می‌شود: ریزِ کمتر از ۵ هزار تومان به پایین و ۵
-                      هزار تومان یا بیشتر به بالا. اگر مبلغ نهایی دلخواه را وارد
-                      کنید و بعد مبلغ فاکتور عوض شود، رند دستی حذف می‌شود و باید
-                      دوباره واردش کنید.
+                      اگر مبلغی وارد نکنید، مبلغ فاکتور به نزدیک‌ترین ۱۰ هزار{" "}
+                      {currencyLabel()} رند می‌شود: ریزِ کمتر از ۵ هزار{" "}
+                      {currencyLabel()} به پایین و ۵ هزار {currencyLabel()} یا
+                      بیشتر به بالا. اگر مبلغ نهایی دلخواه را وارد کنید و بعد
+                      مبلغ فاکتور عوض شود، رند دستی حذف می‌شود و باید دوباره
+                      واردش کنید.
                     </p>
                     {roundingClearedNotice && (
                       <p className="text-amber-400 text-xs mt-2">

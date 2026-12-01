@@ -23,6 +23,7 @@ import { auditDescription } from "./invoice-detail/audit";
 import type { AuditEvent } from "./invoice-detail/audit";
 import { PaymentDescriptions } from "./invoice-detail/PaymentDescriptions";
 import { useBusiness } from "../lib/business";
+import { currencyLabel } from "../lib/money";
 import { PaymentHistorySection } from "./invoice-detail/PaymentHistorySection";
 import type { InvoicePayment, PaymentFormData } from "./invoice-detail/types";
 import { InvoiceExportSheet } from "./invoice-detail/InvoiceExportSheet";
@@ -1495,10 +1496,10 @@ const InvoiceDetail = () => {
                         blankWhenZero
                       />
                       <p className="text-sky-500/60 text-[10px]">
-                        خالی بماند: رند به نزدیک‌ترین ۱۰ هزار تومان (ریزِ کمتر
-                        از ۵ هزار به پایین، ۵ هزار و بیشتر به بالا). اگر مبلغ
-                        نهایی دلخواه را وارد کنید و بعد مبلغ فاکتور عوض شود، رند
-                        دستی حذف می‌شود و باید دوباره واردش کنید.
+                        خالی بماند: رند به نزدیک‌ترین ۱۰ هزار {currencyLabel()}{" "}
+                        (ریزِ کمتر از ۵ هزار به پایین، ۵ هزار و بیشتر به بالا).
+                        اگر مبلغ نهایی دلخواه را وارد کنید و بعد مبلغ فاکتور عوض
+                        شود، رند دستی حذف می‌شود و باید دوباره واردش کنید.
                       </p>
                       <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300">
                         <input

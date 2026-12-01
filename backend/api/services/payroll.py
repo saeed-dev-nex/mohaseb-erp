@@ -10,11 +10,12 @@ Computation rules (Iranian payroll, kept explicit and configurable):
   editable monthly brackets (defaults: قانون بودجهٔ ۱۴۰۴).
 """
 
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 
-from ..jalali import jalali_to_gregorian
+from ..jalali import jalali_month_bounds, jalali_to_gregorian
 from .accounting import create_posted_entry
 
 SALARY_EXPENSE_ACCOUNT = '5201'  # هزینه حقوق و دستمزد
@@ -137,11 +138,53 @@ def due_loan_payments(profile, period, exclude_payslip=None):
     return due
 
 
+def approved_unpaid_leave_days(profile, period):
+    """Distinct days of APPROVED unpaid leave inside the period month.
+
+    Only unpaid leave deducts: annual/sick leave is paid by design, and
+    pending/rejected requests never touch the payslip. Overlapping
+    requests count once (days are collected in a set). Attendance
+    gaps deliberately do NOT deduct — attendance data may be
+    incomplete (shop holidays, staff not recording yet), so absence
+    stays a manual days_worked edit by the manager.
+    """
+    from ..models import LeaveRequest
+
+    start, next_start = jalali_month_bounds(period.year, period.month)
+    end = next_start - timedelta(days=1)
+    days = set()
+    requests = LeaveRequest.objects.filter(
+        business=period.business, staff_id=profile.staff_id,
+        leave_type='unpaid', status='approved',
+        start_date__lte=end, end_date__gte=start,
+    )
+    for leave in requests:
+        day = max(leave.start_date, start)
+        last = min(leave.end_date, end)
+        while day <= last:
+            days.add(day)
+            day += timedelta(days=1)
+    return len(days)
+
+
 @transaction.atomic
 def recalculate_payslip(payslip):
     from ..models import LoanPayment
 
     settings = get_payroll_settings(payslip.period.business)
+    # Unpaid-leave integration: shift days_worked by the CHANGE in
+    # approved unpaid leave since the last calculation, so a manual
+    # days_worked edit survives recalculation while a leave approved
+    # later still deducts (and an approval revoked later gives the
+    # days back), mirroring how loan installments behave.
+    unpaid = approved_unpaid_leave_days(payslip.profile, payslip.period)
+    delta = unpaid - payslip.unpaid_leave_days
+    if delta:
+        full_month = min(payslip.period.days_in_month, 30)
+        payslip.days_worked = max(
+            0, min(full_month, payslip.days_worked - delta),
+        )
+        payslip.unpaid_leave_days = unpaid
     due = due_loan_payments(
         payslip.profile, payslip.period, exclude_payslip=payslip,
     )

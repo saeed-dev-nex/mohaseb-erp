@@ -450,7 +450,15 @@ class StockAdjustView(APIView):
             raise ValidationError({'quantity': 'مقدار باید بزرگ‌تر از صفر باشد.'})
         from django.utils import timezone
 
+        # The warehouse is choosable; without one, the default
+        # warehouse takes the adjustment (the historical behavior).
         warehouse = get_default_warehouse(business)
+        warehouse_id = request.data.get('warehouse')
+        if warehouse_id:
+            chosen = business.warehouses.filter(id=warehouse_id).first()
+            if chosen is None:
+                raise ValidationError({'warehouse': 'انبار یافت نشد.'})
+            warehouse = chosen
         if kind == 'out_adjust':
             try:
                 ensure_stock_available(business, product, warehouse, quantity)

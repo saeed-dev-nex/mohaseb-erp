@@ -80,7 +80,7 @@ const amountInTomans = (value: string | number) => {
     ),
   );
   const amount = Number(latin.replace(/\D/g, ""));
-  return amount ? fromDisplayAmount(amount * 1000) : "";
+  return amount ? fromDisplayAmount(amount) : "";
 };
 const formatThousands = (value: string | number) => {
   const digits = String(value).replace(/[^\d۰-۹٠-٩]/g, "");
@@ -516,25 +516,25 @@ const Invoices = () => {
               )}
               <label className="space-y-1.5">
                 <span className="text-xs text-slate-400">
-                  حداقل مبلغ کل (هزار {currencyLabel()})
+                  حداقل مبلغ کل ({currencyLabel()})
                 </span>
                 <input
                   inputMode="numeric"
                   value={paidMin}
                   onChange={(e) => setPaidMin(formatThousands(e.target.value))}
-                  placeholder="مثلاً 100"
+                  placeholder="مثلاً 100000"
                   className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white placeholder-slate-500"
                 />
               </label>
               <label className="space-y-1.5">
                 <span className="text-xs text-slate-400">
-                  حداکثر مبلغ کل (هزار {currencyLabel()})
+                  حداکثر مبلغ کل ({currencyLabel()})
                 </span>
                 <input
                   inputMode="numeric"
                   value={paidMax}
                   onChange={(e) => setPaidMax(formatThousands(e.target.value))}
-                  placeholder="مثلاً 500"
+                  placeholder="مثلاً 500000"
                   className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white placeholder-slate-500"
                 />
               </label>

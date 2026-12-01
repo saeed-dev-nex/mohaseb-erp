@@ -6,13 +6,13 @@ import {
   type TrialBalanceRow,
 } from "../services/api";
 import { useBusiness } from "../lib/business";
+import { formatAmount } from "../lib/money";
 import JalaliDatePicker from "../components/JalaliDatePicker";
 import { toJalali } from "../utils/persian";
 import { Button, EmptyState, Spinner } from "../components/ui";
 import { Section } from "../components/FormSection";
 
-const fmt = (n: number | string | null | undefined) =>
-  new Intl.NumberFormat("fa-IR").format(Number(n) || 0);
+const fmt = formatAmount;
 
 const inp =
   "w-full px-3 py-2.5 bg-slate-700/50 border border-slate-600/50 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all";
@@ -31,7 +31,23 @@ const emptyLine = (): LineDraft => ({
   credit: "",
 });
 
-type Tab = "entries" | "chart" | "trial";
+type Tab = "entries" | "chart" | "trial" | "ledger";
+
+/** The backend's own words for a failure (DRF returns {field: msg}
+ * or {detail: msg}) — a generic «خطا…» hides the actual cause and
+ * made a missing fiscal year look like a broken page. */
+const apiErrorText = (err: unknown, fallback: string) => {
+  const data = (err as { response?: { data?: unknown } })?.response?.data;
+  if (data && typeof data === "object") {
+    const record = data as Record<string, unknown>;
+    for (const key of ["detail", "fiscal_year", "business", "account"]) {
+      if (typeof record[key] === "string") return record[key] as string;
+    }
+    const first = Object.values(record).find((v) => typeof v === "string");
+    if (typeof first === "string") return first;
+  }
+  return fallback;
+};
 
 export default function AccountingPage() {
   const { current } = useBusiness();
@@ -66,6 +82,7 @@ export default function AccountingPage() {
       balance: number;
     }[];
   } | null>(null);
+  const [ledgerAccountId, setLedgerAccountId] = useState<number | "">("");
   const [newAccount, setNewAccount] = useState({
     code: "",
     title: "",
@@ -179,14 +196,22 @@ export default function AccountingPage() {
     try {
       const res = await accountingAPI.trialBalance();
       setTrial(res.data);
-    } catch {
-      setMessage("خطا در دریافت تراز آزمایشی");
+    } catch (err) {
+      setMessage(
+        `خطا در دریافت تراز آزمایشی: ${apiErrorText(err, "دوباره تلاش کنید.")}`,
+      );
     }
   };
 
   const openLedger = async (row: TrialBalanceRow) => {
+    setTab("ledger");
+    await loadLedger(row.account);
+  };
+
+  const loadLedger = async (accountId: number) => {
+    setLedgerAccountId(accountId);
     try {
-      const res = await accountingAPI.ledger(row.account);
+      const res = await accountingAPI.ledger(accountId);
       const data = res.data as unknown as {
         account: Account;
         rows: typeof ledger extends null
@@ -197,8 +222,10 @@ export default function AccountingPage() {
         accountTitle: `${data.account.code} — ${data.account.title}`,
         rows: data.rows,
       });
-    } catch {
-      setMessage("خطا در دریافت دفتر معین");
+    } catch (err) {
+      setMessage(
+        `خطا در دریافت دفتر معین: ${apiErrorText(err, "دوباره تلاش کنید.")}`,
+      );
     }
   };
 
@@ -254,6 +281,7 @@ export default function AccountingPage() {
               ["entries", "اسناد"],
               ["chart", "کدینگ حساب‌ها"],
               ["trial", "تراز آزمایشی"],
+              ["ledger", "دفتر معین (ریز حساب)"],
             ] as [Tab, string][]
           ).map(([key, label]) => (
             <button
@@ -622,6 +650,10 @@ export default function AccountingPage() {
 
       {tab === "trial" && (
         <Section title="تراز آزمایشی (اسناد ثبت‌شده)" icon="⚖️">
+          <p className="text-xs text-slate-400 mb-3">
+            جمع گردش و ماندهٔ هر حساب در این جدول همان «دفتر کل» است؛ روی هر سطر
+            کلیک کنید تا ریز گردش همان حساب (دفتر معین) باز شود.
+          </p>
           {!trial ? (
             <Spinner />
           ) : (
@@ -666,40 +698,97 @@ export default function AccountingPage() {
                   </tbody>
                 </table>
               </div>
-              {ledger && (
-                <div className="mt-5">
-                  <h3 className="text-sm font-bold text-white mb-2">
-                    دفتر معین: {ledger.accountTitle}
-                  </h3>
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="text-slate-400 text-right border-b border-slate-700">
-                        <th className="py-2 px-2">سند</th>
-                        <th className="py-2 px-2">تاریخ</th>
-                        <th className="py-2 px-2">شرح</th>
-                        <th className="py-2 px-2">بدهکار</th>
-                        <th className="py-2 px-2">بستانکار</th>
-                        <th className="py-2 px-2">مانده</th>
+            </>
+          )}
+        </Section>
+      )}
+
+      {tab === "ledger" && (
+        <Section title="دفتر معین — ریز گردش یک حساب" icon="📖">
+          <div className="flex flex-wrap items-end gap-3 mb-5">
+            <label className="block flex-1 min-w-[260px]">
+              <span className="block text-xs text-slate-400 mb-1.5">
+                حساب را انتخاب کنید
+              </span>
+              <select
+                className={inp}
+                value={ledgerAccountId}
+                onChange={(e) =>
+                  setLedgerAccountId(
+                    e.target.value ? Number(e.target.value) : "",
+                  )
+                }
+              >
+                <option value="">— انتخاب حساب —</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.code} — {a.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() =>
+                ledgerAccountId !== "" && loadLedger(ledgerAccountId)
+              }
+            >
+              نمایش دفتر
+            </Button>
+          </div>
+          {!ledger ? (
+            <EmptyState
+              icon="📖"
+              title="هنوز حسابی انتخاب نشده است"
+              description="حساب را از فهرست بالا انتخاب کنید و «نمایش دفتر» را بزنید؛ یا در تراز آزمایشی روی هر حساب کلیک کنید تا ریز گردشش همین‌جا باز شود."
+            />
+          ) : (
+            <>
+              <h3 className="text-sm font-bold text-white mb-2">
+                دفتر معین: {ledger.accountTitle}
+              </h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-slate-400 text-right border-b border-slate-700">
+                      <th className="py-2 px-2">سند</th>
+                      <th className="py-2 px-2">تاریخ</th>
+                      <th className="py-2 px-2">شرح</th>
+                      <th className="py-2 px-2">طرف حساب</th>
+                      <th className="py-2 px-2">بدهکار</th>
+                      <th className="py-2 px-2">بستانکار</th>
+                      <th className="py-2 px-2">مانده</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ledger.rows.map((row, i) => (
+                      <tr
+                        key={i}
+                        className="border-b border-slate-800 text-slate-200"
+                      >
+                        <td className="py-2 px-2">{fmt(row.entry_number)}</td>
+                        <td className="py-2 px-2">{toJalali(row.date)}</td>
+                        <td className="py-2 px-2">{row.description}</td>
+                        <td className="py-2 px-2">{row.party_name || "—"}</td>
+                        <td className="py-2 px-2">{fmt(row.debit)}</td>
+                        <td className="py-2 px-2">{fmt(row.credit)}</td>
+                        <td className="py-2 px-2">{fmt(row.balance)}</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {ledger.rows.map((row, i) => (
-                        <tr
-                          key={i}
-                          className="border-b border-slate-800 text-slate-200"
+                    ))}
+                    {ledger.rows.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={7}
+                          className="py-4 px-2 text-center text-slate-400"
                         >
-                          <td className="py-2 px-2">{fmt(row.entry_number)}</td>
-                          <td className="py-2 px-2">{toJalali(row.date)}</td>
-                          <td className="py-2 px-2">{row.description}</td>
-                          <td className="py-2 px-2">{fmt(row.debit)}</td>
-                          <td className="py-2 px-2">{fmt(row.credit)}</td>
-                          <td className="py-2 px-2">{fmt(row.balance)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                          این حساب در سال مالی جاری گردش ثبت‌شده‌ای ندارد.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </>
           )}
         </Section>

@@ -41,6 +41,7 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
     template_key: "services_repair",
     subtemplate_key: "",
     person_type: "legal" as "legal" | "individual",
+    currency_unit: "toman" as "toman" | "rial",
     national_id: "",
     phone: "",
   });
@@ -76,6 +77,7 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
     name: "",
     subtemplate_key: "",
     person_type: "legal" as "legal" | "individual",
+    currency_unit: "toman" as "toman" | "rial",
     legal_name: "",
     national_id: "",
     economic_code: "",
@@ -91,6 +93,7 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
       name: business.name,
       subtemplate_key: business.subtemplate_key ?? "",
       person_type: business.person_type,
+      currency_unit: business.currency_unit ?? "toman",
       legal_name: business.legal_name ?? "",
       national_id: business.national_id ?? "",
       economic_code: business.economic_code ?? "",
@@ -142,6 +145,7 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
         template_key: "services_repair",
         subtemplate_key: "",
         person_type: "legal",
+        currency_unit: "toman",
         national_id: "",
         phone: "",
       });
@@ -377,6 +381,21 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
               <option value="individual">حقیقی (شخص / مغازه)</option>
             </select>
           </F>
+          <F label="واحد پول (همهٔ مبالغ این کسب‌وکار)">
+            <select
+              className={inp}
+              value={form.currency_unit}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  currency_unit: e.target.value as "toman" | "rial",
+                })
+              }
+            >
+              <option value="toman">تومان</option>
+              <option value="rial">ریال</option>
+            </select>
+          </F>
           <F label="شناسه ملی / کد ملی">
             <input
               className={inp}
@@ -439,6 +458,21 @@ export const BusinessesTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
                 >
                   <option value="legal">حقوقی (شرکت / مؤسسه)</option>
                   <option value="individual">حقیقی (شخص / مغازه)</option>
+                </select>
+              </F>
+              <F label="واحد پول (پس از ثبت سند مالی ثابت می‌شود)">
+                <select
+                  className={inp}
+                  value={identityForm.currency_unit}
+                  onChange={(e) =>
+                    setIdentityForm({
+                      ...identityForm,
+                      currency_unit: e.target.value as "toman" | "rial",
+                    })
+                  }
+                >
+                  <option value="toman">تومان</option>
+                  <option value="rial">ریال</option>
                 </select>
               </F>
               <F label="زیرقالب شغلی">

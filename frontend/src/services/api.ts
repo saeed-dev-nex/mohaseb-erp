@@ -401,6 +401,7 @@ export interface Business {
   terminology: Record<string, string>;
   invoice_profile: InvoiceProfile;
   catalog_profile: CatalogProfile;
+  currency_unit: "toman" | "rial";
   person_type: "legal" | "individual";
   legal_name: string;
   national_id: string;
@@ -1077,6 +1078,7 @@ export interface Payslip {
   staff_name: string;
   personnel_code: string;
   days_worked: number;
+  unpaid_leave_days: number;
   overtime_hours: number;
   other_additions: number;
   other_deductions: number;

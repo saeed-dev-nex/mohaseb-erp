@@ -918,6 +918,20 @@ class Business(models.Model):
     subtemplate_key = models.CharField(
         max_length=32, blank=True, default='', verbose_name='زیرقالب شغلی',
     )
+    # Money unit for THIS business: every amount of the business is
+    # stored, entered and shown in this unit (whole units — the
+    # amount fields are Decimal(…, 0)). Chosen at creation; changing
+    # it is only allowed while the business has no financial records
+    # (enforced in BusinessSerializer.validate), because existing
+    # amounts are denominated in the old unit.
+    CURRENCY_UNIT_CHOICES = [
+        ('toman', 'تومان'),
+        ('rial', 'ریال'),
+    ]
+    currency_unit = models.CharField(
+        max_length=8, choices=CURRENCY_UNIT_CHOICES, default='toman',
+        verbose_name='واحد پول',
+    )
     person_type = models.CharField(
         max_length=16, choices=PERSON_TYPE_CHOICES, default='legal',
         verbose_name='نوع شخصیت',
@@ -2078,6 +2092,7 @@ class Payslip(models.Model):
         verbose_name='پروندهٔ استخدامی',
     )
     days_worked = models.PositiveSmallIntegerField(default=30, verbose_name='روز کارکرد')
+    unpaid_leave_days = models.PositiveSmallIntegerField(default=0, verbose_name='روز مرخصی بدون حقوق')
     overtime_hours = models.DecimalField(max_digits=6, decimal_places=2, default=0, validators=[MinValueValidator(0)], verbose_name='ساعات اضافه‌کاری')
     other_additions = models.DecimalField(max_digits=18, decimal_places=0, default=0, validators=[MinValueValidator(0)], verbose_name='سایر مزایا')
     other_deductions = models.DecimalField(max_digits=18, decimal_places=0, default=0, validators=[MinValueValidator(0)], verbose_name='سایر کسورات')
