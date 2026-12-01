@@ -8,6 +8,7 @@ import {
   type LeaveRequest,
   type WorkShift,
 } from "../services/api";
+import MoneyInput from "../components/MoneyInput";
 import { useBusiness } from "../lib/business";
 import JalaliDatePicker from "../components/JalaliDatePicker";
 import { toJalali } from "../utils/persian";
@@ -473,53 +474,45 @@ export default function HrPage() {
                 value={personForm.hire_date}
                 onChange={(v) => setPersonForm({ ...personForm, hire_date: v })}
               />
-              <input
-                className={inp}
+              <MoneyInput
+                value={Number(personForm.base_salary) || 0}
+                onChange={(v) =>
+                  setPersonForm({
+                    ...personForm,
+                    base_salary: v ? String(v) : "",
+                  })
+                }
                 placeholder="حقوق پایه ماهانه"
-                inputMode="numeric"
-                value={personForm.base_salary}
-                onChange={(e) =>
+              />
+              <MoneyInput
+                value={Number(personForm.housing_allowance) || 0}
+                onChange={(v) =>
                   setPersonForm({
                     ...personForm,
-                    base_salary: e.target.value.replace(/[^0-9]/g, ""),
+                    housing_allowance: v ? String(v) : "",
                   })
                 }
-              />
-              <input
-                className={inp}
                 placeholder="حق مسکن"
-                inputMode="numeric"
-                value={personForm.housing_allowance}
-                onChange={(e) =>
+              />
+              <MoneyInput
+                value={Number(personForm.food_allowance) || 0}
+                onChange={(v) =>
                   setPersonForm({
                     ...personForm,
-                    housing_allowance: e.target.value.replace(/[^0-9]/g, ""),
+                    food_allowance: v ? String(v) : "",
                   })
                 }
-              />
-              <input
-                className={inp}
                 placeholder="بن کارگری"
-                inputMode="numeric"
-                value={personForm.food_allowance}
-                onChange={(e) =>
-                  setPersonForm({
-                    ...personForm,
-                    food_allowance: e.target.value.replace(/[^0-9]/g, ""),
-                  })
-                }
               />
-              <input
-                className={inp}
-                placeholder="حق اولاد هر فرزند"
-                inputMode="numeric"
-                value={personForm.child_allowance_each}
-                onChange={(e) =>
+              <MoneyInput
+                value={Number(personForm.child_allowance_each) || 0}
+                onChange={(v) =>
                   setPersonForm({
                     ...personForm,
-                    child_allowance_each: e.target.value.replace(/[^0-9]/g, ""),
+                    child_allowance_each: v ? String(v) : "",
                   })
                 }
+                placeholder="حق اولاد هر فرزند"
               />
               <input
                 className={inp}

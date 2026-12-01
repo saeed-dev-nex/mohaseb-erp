@@ -190,16 +190,20 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 payment.journal_entry.delete()
         instance.delete()
 
-    def get_queryset(self):
-        qs = Invoice.objects.select_related('customer', 'created_by', 'paid_by').prefetch_related('items__service', 'payments__created_by', 'edit_requests')
-        # ERP: when the caller selected a business, scope the list to it.
-        # Without a selection, non-superusers still only see unscoped
-        # records plus their own businesses' — never another business's.
+    def _business_scoped(self, qs):
+        """Scope a queryset to the caller's business context: the
+        selected business, or — without a selection — unscoped
+        records plus the caller's own businesses (never another
+        business's). Used by the list AND every aggregate, so counts
+        can never leak across businesses."""
         business = resolve_business(self.request)
         if business is not None:
-            qs = qs.filter(business=business)
-        else:
-            qs = qs.filter(legacy_scope_q(self.request.user))
+            return qs.filter(business=business)
+        return qs.filter(legacy_scope_q(self.request.user))
+
+    def get_queryset(self):
+        qs = Invoice.objects.select_related('customer', 'created_by', 'paid_by').prefetch_related('items__service', 'payments__created_by', 'edit_requests')
+        qs = self._business_scoped(qs)
         status_filter = self.request.query_params.get('status', '')
         customer_id = self.request.query_params.get('customer', '')
         customer_name = self.request.query_params.get('customer_name', '')
@@ -282,9 +286,10 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def stats(self, request):
-        counts = {row['status']: row['total'] for row in Invoice.objects.values('status').annotate(total=Count('id'))}
-        commission_paid = Invoice.objects.filter(commission_paid=True).exclude(status='paid').count()
-        return Response({'all': sum(counts.values()), 'paid': counts.get('paid', 0), 'pending': counts.get('pending', 0) - Invoice.objects.filter(status='pending', commission_paid=True).count(), 'commission_paid': commission_paid})
+        qs = self._business_scoped(Invoice.objects.all())
+        counts = {row['status']: row['total'] for row in qs.values('status').annotate(total=Count('id'))}
+        commission_paid = qs.filter(commission_paid=True).exclude(status='paid').count()
+        return Response({'all': sum(counts.values()), 'paid': counts.get('paid', 0), 'pending': counts.get('pending', 0) - qs.filter(status='pending', commission_paid=True).count(), 'commission_paid': commission_paid})
 
     @action(detail=True, methods=['post'])
     @transaction.atomic

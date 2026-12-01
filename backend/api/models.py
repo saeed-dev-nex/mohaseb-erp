@@ -1319,6 +1319,7 @@ class StockMovement(models.Model):
 
     KIND_CHOICES = [
         ('in_purchase', 'ورود — خرید'),
+        ('in_opening', 'ورود — موجودی اولیه'),
         ('out_sale', 'خروج — فروش'),
         ('in_return', 'ورود — برگشت از فروش'),
         ('out_return', 'خروج — برگشت به تأمین‌کننده'),

@@ -278,6 +278,12 @@ class AccountingTests(TestCase):
         self.assertEqual(self.by_code['1101']['level'], 3)
 
     def test_accounting_requires_business_context(self):
+        # A caller with no membership has no accounting context at
+        # all and still gets the explicit 400. (A member's default or
+        # single business now resolves even without the header — see
+        # test_accounting_business_fallback.)
+        outsider = User.objects.create_user(username='outsider', password='x')
+        self.client.force_authenticate(outsider)
         response = self.client.get('/api/accounts/')
         self.assertEqual(response.status_code, 400)
 

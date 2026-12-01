@@ -93,6 +93,12 @@ class FinancialStatementTests(TestCase):
         self.assertEqual(asset_rows['1105'], -200_000)  # موجودی (بستانکار خالص)
 
     def test_statements_require_business_context(self):
+        # A caller with no membership has no accounting context and
+        # still gets the explicit 400 (a member's default/single
+        # business resolves without the header — see
+        # test_accounting_business_fallback).
+        outsider = User.objects.create_user(username='outsider', password='x')
+        self.client.force_authenticate(outsider)
         for url in ('/api/accounting/income-statement/', '/api/accounting/balance-sheet/'):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 400, url)
