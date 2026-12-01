@@ -401,6 +401,7 @@ export interface Business {
   terminology: Record<string, string>;
   invoice_profile: InvoiceProfile;
   catalog_profile: CatalogProfile;
+  currency_unit: "toman" | "rial";
   person_type: "legal" | "individual";
   legal_name: string;
   national_id: string;

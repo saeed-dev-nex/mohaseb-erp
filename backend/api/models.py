@@ -918,6 +918,20 @@ class Business(models.Model):
     subtemplate_key = models.CharField(
         max_length=32, blank=True, default='', verbose_name='زیرقالب شغلی',
     )
+    # Money unit for THIS business: every amount of the business is
+    # stored, entered and shown in this unit (whole units — the
+    # amount fields are Decimal(…, 0)). Chosen at creation; changing
+    # it is only allowed while the business has no financial records
+    # (enforced in BusinessSerializer.validate), because existing
+    # amounts are denominated in the old unit.
+    CURRENCY_UNIT_CHOICES = [
+        ('toman', 'تومان'),
+        ('rial', 'ریال'),
+    ]
+    currency_unit = models.CharField(
+        max_length=8, choices=CURRENCY_UNIT_CHOICES, default='toman',
+        verbose_name='واحد پول',
+    )
     person_type = models.CharField(
         max_length=16, choices=PERSON_TYPE_CHOICES, default='legal',
         verbose_name='نوع شخصیت',

@@ -302,7 +302,18 @@ const Layout = () => {
   const [offlineFlushed, setOfflineFlushed] = useState<string[]>([]);
 
   const dispatch = useDispatch();
-  const { refresh: refreshBusinesses } = useBusiness();
+  const { refresh: refreshBusinesses, current: currentBusiness } =
+    useBusiness();
+
+  // The money unit belongs to the BUSINESS: whenever the selected
+  // business changes, every amount label/format follows its unit.
+  const businessUnitApplied = React.useRef(false);
+  React.useEffect(() => {
+    if (currentBusiness?.currency_unit) {
+      businessUnitApplied.current = true;
+      setCurrencyUnit(currentBusiness.currency_unit);
+    }
+  }, [currentBusiness?.id, currentBusiness?.currency_unit]);
 
   // Entering the signed-in shell: the business provider fetched once
   // at app mount — before login there was no session, so its list is
@@ -315,10 +326,13 @@ const Layout = () => {
       .get("users/me/")
       .then((res) => dispatch(setCurrentUser(res.data)))
       .catch(() => {});
-    // Money unit (تومان/ریال) comes from the stored profile.
+    // Fallback money unit from the stored profile — only until a
+    // business is selected; the business's own unit (effect above)
+    // wins whenever one is active.
     profileAPI
       .get()
       .then(({ data }) => {
+        if (businessUnitApplied.current) return;
         const profile = Array.isArray(data) ? data[0] : data;
         setCurrencyUnit(profile?.currency_unit);
       })

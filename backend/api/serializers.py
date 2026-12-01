@@ -931,6 +931,22 @@ class BusinessMembershipSerializer(serializers.ModelSerializer):
         return obj.get_role_display()
 
 
+def _business_has_financial_records(business):
+    """True when the business already holds money-bearing records.
+
+    Invoices, journal entries and expenses between them cover every
+    money flow (purchases/payroll/cheques all post journal entries),
+    so their presence means stored amounts exist in the current unit.
+    """
+    from .models import Expense, Invoice, JournalEntry
+
+    return (
+        Invoice.objects.filter(business=business).exists()
+        or JournalEntry.objects.filter(business=business).exists()
+        or Expense.objects.filter(business=business).exists()
+    )
+
+
 class BusinessSerializer(serializers.ModelSerializer):
     template_title = serializers.SerializerMethodField()
     subtemplate_title = serializers.SerializerMethodField()
@@ -948,7 +964,7 @@ class BusinessSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'template_key', 'template_title',
             'subtemplate_key', 'subtemplate_title', 'terminology',
-            'invoice_profile', 'catalog_profile',
+            'invoice_profile', 'catalog_profile', 'currency_unit',
             'person_type', 'legal_name', 'national_id', 'economic_code',
             'registration_number', 'phone', 'address', 'modules_override',
             'effective_modules', 'current_fiscal_year', 'my_role',
@@ -990,6 +1006,20 @@ class BusinessSerializer(serializers.ModelSerializer):
         if sub_key and get_subtemplate(template_key, sub_key) is None:
             raise serializers.ValidationError(
                 {'subtemplate_key': 'این زیرقالب برای قالب شغلی انتخاب‌شده وجود ندارد.'}
+            )
+        # The money unit denominates every stored amount of the
+        # business; switching it after financial records exist would
+        # silently re-denominate them (×10 / ÷10). Allow the change
+        # only while the business has no money-bearing records yet.
+        new_unit = attrs.get('currency_unit')
+        if (
+            self.instance is not None
+            and new_unit
+            and new_unit != self.instance.currency_unit
+            and _business_has_financial_records(self.instance)
+        ):
+            raise serializers.ValidationError(
+                {'currency_unit': 'واحد پول پس از ثبت سند مالی قابل تغییر نیست؛ مبالغ ثبت‌شده با واحد فعلی ذخیره شده‌اند.'}
             )
         return attrs
 

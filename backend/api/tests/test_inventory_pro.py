@@ -278,6 +278,34 @@ class InventoryProTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_adjust_can_target_a_chosen_warehouse(self):
+        from api.models import StockMovement, Warehouse
+
+        other = Warehouse.objects.create(business=self.business, name='انبار دوم')
+        response = self.client.post(
+            '/api/inventory/adjust/',
+            {'product': self.product.id, 'kind': 'in_adjust', 'quantity': 4,
+             'warehouse': other.id},
+            format='json', **self.headers,
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        movement = StockMovement.objects.get(id=response.data['id'])
+        self.assertEqual(movement.warehouse_id, other.id)
+        # A warehouse from another business is rejected.
+        from api.models import Business
+
+        other_business = Business.objects.create(name='کسب‌وکار دیگر')
+        foreign = Warehouse.objects.create(
+            business=other_business, name='انبار بیگانه',
+        )
+        response = self.client.post(
+            '/api/inventory/adjust/',
+            {'product': self.product.id, 'kind': 'in_adjust', 'quantity': 1,
+             'warehouse': foreign.id},
+            format='json', **self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_guard_on_blocks_overselling_invoice(self):
         self._set_guard(True)
         self._buy(2, 1000)

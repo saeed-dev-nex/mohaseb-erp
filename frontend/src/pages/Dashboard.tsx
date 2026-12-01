@@ -9,9 +9,9 @@ import {
 } from "../components/ui";
 import { Link } from "react-router-dom";
 import { toJalali } from "../utils/persian";
+import { formatAmount } from "../lib/money";
 
-const fmt = (n: number | string | null | undefined) =>
-  new Intl.NumberFormat("fa-IR").format(Number(n) || 0);
+const fmt = formatAmount;
 
 type MonthData = {
   month?: string;

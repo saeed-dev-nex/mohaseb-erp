@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 
 /**
- * Money unit (واحد پول). Amounts are STORED in Toman everywhere in
- * the app; the profile setting only changes how amounts are shown
- * and entered: with «ریال» selected, displays multiply by 10 and
- * inputs divide back — the stored values never change meaning.
+ * Money unit (واحد پول). Each BUSINESS denominates all of its
+ * amounts in its own unit («تومان» or «ریال», Business.currency_unit):
+ * amounts are stored, entered and shown in that unit directly —
+ * whole units, exact digits, no thousands-entry and no ×10 display
+ * conversion anywhere. The active unit here follows the currently
+ * selected business (set from Layout/business switching); it only
+ * drives the label and formatting, never a conversion.
  */
 
 export type CurrencyUnit = "toman" | "rial";
@@ -27,24 +30,34 @@ export function currencyLabel(unit: CurrencyUnit = current): string {
   return unit === "rial" ? "ریال" : "تومان";
 }
 
-/** Stored (Toman) → display value in the active unit. */
+/**
+ * Stored → display. Identity since the storage unit IS the display
+ * unit; kept so call sites read clearly and a future conversion has
+ * exactly one home.
+ */
 export function toDisplayAmount(stored: number): number {
-  return current === "rial" ? stored * 10 : stored;
+  return stored;
 }
 
-/** Display value in the active unit → stored (Toman). */
+/** Display → stored. Identity — see toDisplayAmount. */
 export function fromDisplayAmount(display: number): number {
-  return current === "rial" ? display / 10 : display;
+  return display;
 }
 
 const faNum = new Intl.NumberFormat("fa-IR");
+
+/** «۱۲٬۰۰۰» — the amount formatted with Persian digits, no label. */
+export function formatAmount(
+  value: number | string | null | undefined,
+): string {
+  return faNum.format(Math.round(Number(value) || 0));
+}
 
 /** «۱۲٬۰۰۰ تومان» — formatted amount with the active unit label. */
 export function formatMoney(
   stored: number | string | null | undefined,
 ): string {
-  const value = Math.round(toDisplayAmount(Number(stored) || 0));
-  return `${faNum.format(value)} ${currencyLabel()}`;
+  return `${formatAmount(stored)} ${currencyLabel()}`;
 }
 
 export function useCurrency() {
@@ -62,5 +75,6 @@ export function useCurrency() {
     toDisplay: toDisplayAmount,
     fromDisplay: fromDisplayAmount,
     formatMoney,
+    formatAmount,
   };
 }
