@@ -1702,7 +1702,7 @@ class PayslipSerializer(serializers.ModelSerializer):
         model = Payslip
         fields = [
             'id', 'period', 'profile', 'staff_name', 'personnel_code',
-            'days_worked', 'overtime_hours', 'other_additions',
+            'days_worked', 'unpaid_leave_days', 'overtime_hours', 'other_additions',
             'other_deductions', 'loan_deduction', 'loan_payments',
             'base_pay', 'housing', 'food', 'child',
             'overtime_pay', 'gross', 'insurance_base',
@@ -1710,7 +1710,7 @@ class PayslipSerializer(serializers.ModelSerializer):
             'tax', 'net', 'created_at', 'updated_at',
         ]
         read_only_fields = [
-            'period', 'profile', 'base_pay', 'housing', 'food', 'child',
+            'period', 'profile', 'unpaid_leave_days', 'base_pay', 'housing', 'food', 'child',
             'overtime_pay', 'gross', 'insurance_base',
             'insurance_employee', 'insurance_employer', 'taxable_income',
             'tax', 'net', 'created_at', 'updated_at',
