@@ -35,6 +35,8 @@ backend/.db_migration_pending.json
 # consumed by update_project.ps1; the status cache is runtime state.
 # Neither may trip the updater's clean-tree guard.
 /update-approved.flag
+/update-state.json
+/backups/
 backend/.update_status_cache.json
 backend/media/
 backend/staticfiles/
