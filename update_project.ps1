@@ -69,6 +69,31 @@ function Get-BackendPython {
     return 'python'
 }
 
+function Initialize-DjangoSecretKey {
+    # Every manage.py call below needs Django settings to load, and
+    # with DJANGO_DEBUG off settings fail fast without
+    # DJANGO_SECRET_KEY. The launchers set that key only AFTER running
+    # this script, so an updater started from a launcher (or by hand
+    # in a fresh shell) used to die at the backup step with
+    # "DJANGO_SECRET_KEY must be set" — surfacing misleadingly as
+    # KeyError: 'update_backup', because Django cannot load settings
+    # to discover the command at all. Load the install's own
+    # persistent key (backend\.secret_key, maintained by
+    # run_production.bat) when the environment does not already carry
+    # one. Never generate a new key here: a fresh key would silently
+    # invalidate sessions and the encrypted cloud-backup secrets.
+    # Fail closed with a clear message when there is no key at all
+    # (e.g. a fresh install that has never been started normally).
+    if ($env:DJANGO_SECRET_KEY) { return }
+    $secretKeyFile = Join-Path $projectRoot 'backend\.secret_key'
+    if (Test-Path -LiteralPath $secretKeyFile -PathType Leaf) {
+        $env:DJANGO_SECRET_KEY = (Get-Content -LiteralPath $secretKeyFile -Raw).Trim()
+    }
+    if (-not $env:DJANGO_SECRET_KEY) {
+        throw 'DJANGO_SECRET_KEY is not set and backend\.secret_key was not found; start the app once normally (run_production.bat creates the key file) and then retry the update.'
+    }
+}
+
 function Invoke-Build {
     $backendSetup = Join-Path $projectRoot 'backend\first_run_setup.bat'
     if (-not (Test-Path -LiteralPath $backendSetup -PathType Leaf)) { throw 'backend\first_run_setup.bat was not found.' }
@@ -130,6 +155,7 @@ if ($Rollback) {
         backup_dir = $previous.backup_dir
     }
     try {
+        Initialize-DjangoSecretKey
         Invoke-Rollback $previous.from_sha $previous.backup_dir
         Write-UpdateState 'rolled_back' 'health_check' 'Post-update health check failed; the previous version was restored.'
     } catch {
@@ -225,6 +251,7 @@ if ($behind -eq 0 -and $ahead -eq 0 -and -not $hasFlag) {
 
 # --- Pre-update backup (the update does not start without one) -----
 Write-UpdateState 'applying' 'backup' ''
+Initialize-DjangoSecretKey
 $python = Get-BackendPython
 Push-Location (Join-Path $projectRoot 'backend')
 try {
