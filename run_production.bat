@@ -32,12 +32,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-call "%BACKEND%\first_run_setup.bat"
-if errorlevel 1 (
-    pause
-    exit /b 1
-)
-
 :: Persistent SECRET_KEY: with DEBUG off the app refuses to start without
 :: one, and a key that changes on every restart would log everyone out.
 :: The generated key is kept in backend\.secret_key (never committed).
@@ -54,6 +48,12 @@ if not defined DJANGO_SECRET_KEY (
 )
 if not defined DJANGO_SECRET_KEY (
     echo [ERROR] DJANGO_SECRET_KEY is not set and could not be generated.
+    pause
+    exit /b 1
+)
+
+call "%BACKEND%\first_run_setup.bat"
+if errorlevel 1 (
     pause
     exit /b 1
 )

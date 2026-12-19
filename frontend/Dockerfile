@@ -8,7 +8,6 @@ RUN npm ci
 
 COPY frontend/ ./
 COPY VERSION /app/VERSION
-COPY fonts/ /app/fonts/
 # Same-origin API base: nginx proxies /api/ to the backend, so the browser
 # only ever talks to one origin (cookies and CORS stay simple).
 ENV VITE_API_URL=/api/

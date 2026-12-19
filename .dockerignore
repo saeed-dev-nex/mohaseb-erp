@@ -1,4 +1,5 @@
-# Frontend builds need only source code, version metadata and public fonts.
+# Frontend builds need only source code and version metadata.
+# Fonts already live in frontend/public/fonts/ and are copied with frontend/.
 **
 !frontend/
 !frontend/**
@@ -6,6 +7,4 @@ frontend/node_modules/
 frontend/dist/
 frontend/.env*
 frontend/.build_hash
-!fonts/
-!fonts/*.woff2
 !VERSION
